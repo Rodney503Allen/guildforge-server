@@ -89,8 +89,10 @@ export type EnemyMechanicAdapter = {
     options: {
       damageMultiplier?: number;
       abilityName?: string;
+      statusEffect?: "bleed" | "frost";
     },
   ): Promise<void>;
+  enrageEnemy?(damage: number, speed: number): Promise<void>;
   healEnemy(amount: number, abilityName?: string): Promise<number>;
   changePlayerGauge(playerId: number, amount: number): Promise<number>;
   appendLog(line: string): void;

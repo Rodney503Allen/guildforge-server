@@ -1,3 +1,4 @@
+import { phaseDamage } from "./krythaxPhases";
 // src/services/partyCombatSpellEnemy.ts
 //
 // Shared SpellEnemy adapter for party-based combat.
@@ -127,7 +128,7 @@ export function createPartyCombatSpellEnemy<
         async (
           newHP: number,
         ) => {
-          const finalHP =
+          const requestedHP =
             Math.max(
               0,
               Math.min(
@@ -139,8 +140,8 @@ export function createPartyCombatSpellEnemy<
               ),
             );
 
-          host.enemy.hp =
-            finalHP;
+          const finalHP = requestedHP < host.enemy.hp ? Math.max(0, host.enemy.hp - phaseDamage(host.enemy, host.enemy.hp - requestedHP)) : requestedHP;
+          host.enemy.hp = finalHP;
 
           host.enemy.stats.hpoints =
             finalHP;

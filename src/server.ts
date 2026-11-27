@@ -6,10 +6,13 @@ import authRoutes from "./auth.routes";
 import playerRoutes from "./player.routes";
 import trainerRoutes from "./trainer.routes";
 import churchRoutes from "./church.routes";
+import sanctuaryFavorRoutes from "./sanctuaryFavor.routes";
 import equipmentRoutes from "./equipment.routes";
 import guildRoutes from "./guild.routes";
 import worldRoutes from "./world.routes";
 import townRoutes from "./town.routes";
+import travelRoutes from "./travel.routes";
+import { isCaravanTraveling } from "./services/caravanService";
 import inventoryRoutes from "./inventory.routes";
 import chatRoutes from "./chat.routes";
 import characterRoutes from "./character.routes";
@@ -19,6 +22,7 @@ import { startStatusHeartbeat } from "./services/statusHeartbeat";
 import { db } from "./db";
 import sellRoutes from "./sell.routes";
 import questRoutes from "./quest.routes";
+import questEventRoutes from "./questEvent.routes";
 import tavernRoutes from "./tavern.routes";
 import chestRoutes from "./chests.routes";
 import adminRoutes from "./admin.routes";
@@ -48,6 +52,7 @@ import {
 } from "./services/havenReportService";
 import tutorialRoutes from "./tutorial.routes";
 import playerCardRoutes from "./playerCard.routes";
+import sanctuaryRespecRoutes from "./sanctuaryRespec.routes";
 
 const app = express();
 const server = createServer(app);
@@ -76,6 +81,28 @@ initializeSocketServer(
   server,
   sessionMiddleware,
 );
+
+// Caravan travel lock, enforced server-side.
+app.use(async (req,res,next)=>{
+  const pid=Number((req.session as any)?.playerId);
+  if(!pid)return next();
+  const path=req.path.toLowerCase();
+  if (path.startsWith("/travel") || path.startsWith("/api/auth") ||
+      path.startsWith("/auth") || path==="/logout" ||
+      path==="/login.html" || path==="/api/test" ||
+      /\\.(css|js|png|jpg|jpeg|webp|svg|ico|woff2?|gif|mp3|ogg)$/i.test(path)) return next();
+  try {
+    if(!(await isCaravanTraveling(pid)))return next();
+    if(req.method==="GET" && (
+      path==="/town" || path==="/" || path==="/me" ||
+      path.startsWith("/character") || path.startsWith("/inventory") ||
+      path.startsWith("/journal") || path.startsWith("/chat") ||
+      path.startsWith("/statpanel") || path.startsWith("/api/player")
+    ))return next();
+    if(req.method==="GET" && !path.startsWith("/api") && !path.startsWith("/world")) return res.redirect("/town");
+    return res.status(409).json({error:"caravan_in_transit",message:"Your caravan has not arrived yet."});
+  }catch(e){console.error("caravan guard",e);return res.status(500).json({error:"caravan_check_failed"});}
+});
 
 // =======================
 // GLOBAL DEATH CHECK
@@ -140,8 +167,10 @@ app.use("/api", authRoutes);
 app.use(playerRoutes);
 app.use("/trainer", trainerRoutes);
 app.use("/church", churchRoutes);
+app.use("/church", sanctuaryFavorRoutes);
 app.use(worldRoutes);
 app.use(townRoutes);
+app.use("/travel",travelRoutes);
 app.use(inventoryRoutes);
 app.use(chatRoutes);
 app.use(characterRoutes);
@@ -149,6 +178,7 @@ app.use(combatRoutes);
 app.use(spellRoutes);
 app.use(sellRoutes);
 app.use("/api", questRoutes);
+app.use("/api", questEventRoutes);
 app.use("/api", tavernRoutes);
 app.use(chestRoutes);
 app.use(adminRoutes);
@@ -171,6 +201,7 @@ app.use("/", dungeonPageRoutes);
 app.use(worldEventRoutes);
 app.use(tutorialRoutes);
 app.use("/api", playerCardRoutes);
+app.use("/church", sanctuaryRespecRoutes);
 
 // =======================
 // MAIN PAGE

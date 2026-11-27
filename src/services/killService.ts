@@ -1,5 +1,6 @@
 //services/killService.ts
 import { db } from "../db";
+import { creditEscortAmbushKill } from "./escortQuestService";
 import { grantExperience } from "./experienceService";
 import { rollCreatureLoot } from "./lootService";
 import { createChestFromDrops } from "./chestService";
@@ -436,6 +437,10 @@ try {
       drops: chestDrops
     });
   }
+
+// Credit exactly this encounter to its escort wave before removing it.
+// No other monster kill can advance an escort ambush.
+await creditEscortAmbushKill(playerId, playerCreatureId);
 
 await db.query(
   `DELETE FROM player_creatures WHERE id = ? AND player_id = ?`,

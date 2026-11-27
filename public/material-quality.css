@@ -1,0 +1,15 @@
+/* Shared Guildforge material grade colors. Include AFTER page CSS. */
+:root { --gf-mat-blemished:#f2f2f2; --gf-mat-standard:#48bf68; --gf-mat-pristine:#4b9fff; }
+[data-material-grade="blemished"] { --gf-material-color:var(--gf-mat-blemished); }
+[data-material-grade="standard"] { --gf-material-color:var(--gf-mat-standard); }
+[data-material-grade="pristine"] { --gf-material-color:var(--gf-mat-pristine); }
+/* Explicit grade takes precedence over item rarity on material slots only. */
+.inv-item[data-material-grade], .gf-material-slot[data-material-grade],
+.craft-ingredient[data-material-grade], .craft-material[data-material-grade],
+.shop-item[data-material-grade], .trade-item[data-material-grade],
+.loot-item[data-material-grade] {
+ border:2px solid var(--gf-material-color) !important;
+ box-shadow:0 0 11px color-mix(in srgb,var(--gf-material-color) 18%,transparent),inset 0 0 14px #000 !important;
+}
+.gf-material-name[data-material-grade], [data-material-grade] .gf-material-name,
+[data-material-grade] .item-name { color:var(--gf-material-color) !important; }

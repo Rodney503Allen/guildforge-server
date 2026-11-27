@@ -1,3 +1,10 @@
+// Escort marker styling, installed once by the world renderer.
+if (!document.getElementById('gf-escort-marker-style')) {
+  const style = document.createElement('style');
+  style.id = 'gf-escort-marker-style';
+  style.textContent = `.tile{position:relative}.gf-escort-marker{position:absolute;left:50%;top:50%;transform:translate(-50%,-60%);z-index:35;pointer-events:none;display:flex;flex-direction:column;align-items:center;filter:drop-shadow(0 2px 3px #000)}.gf-escort-marker__icon{font-size:23px;line-height:1}.gf-escort-marker__name{font-size:9px;line-height:1.2;color:#fff;background:#18231de8;border:1px solid #a9d3ad;border-radius:4px;padding:1px 4px;white-space:nowrap;max-width:88px;overflow:hidden;text-overflow:ellipsis}`;
+  document.head.appendChild(style);
+}
 // public/world.js
 
 let pendingCombatEnemy = null;
@@ -1342,7 +1349,6 @@ function renderProceduralDecorations(visuals) {
 document.addEventListener("DOMContentLoaded", initWorldPage);
 
 async function initWorldPage() {
-  bindLoreModal();
 
   /*
    * Bind Dungeon websocket before checking REST state so incoming
@@ -1402,15 +1408,7 @@ async function initWorldPage() {
   }
 }
 
-function bindLoreModal() {
-  const loreCloseBtn = document.getElementById("loreCloseBtn");
-  const loreOkBtn = document.getElementById("loreOkBtn");
-  const loreBackdrop = document.querySelector("#loreModal .lore-backdrop");
 
-  loreCloseBtn?.addEventListener("click", closeLoreModal);
-  loreOkBtn?.addEventListener("click", closeLoreModal);
-  loreBackdrop?.addEventListener("click", closeLoreModal);
-}
 
 // =======================
 // HUD / NAV
@@ -1726,6 +1724,7 @@ function updateHuntTracker(activeHunt = null, nearby = null) {
     </div>
 
     ${targetHtml}
+    ${Number(activeHunt.huntId) === 4 && status === "tracking" ? '<button type="button" onclick="openHuntResonance()">Resonance Stones</button>' : ''}
   `;
 }
 
@@ -2548,7 +2547,9 @@ function renderWorldFromData({
   partialWorldObjects = false,
   huntClues = [],
   huntTargets = [],
-  worldEventMapSpawns = []
+  worldEventMapSpawns = [],
+  treasureChests = [],
+  escort = null
 }) {
   currentWorldPlayerPosition = {
     x: Number(player?.map_x),
@@ -2714,6 +2715,8 @@ function renderWorldFromData({
   }
 
 
+  const chestMap = new Map((treasureChests || []).map(chest => [`${chest.x},${chest.y}`, chest]));
+
   const grid =
     document.getElementById(
       "Grid"
@@ -2741,6 +2744,7 @@ function renderWorldFromData({
       }
 
       const isPlayer = x === Number(player.map_x) && y === Number(player.map_y);
+      const chest = chestMap.get(`${x},${y}`);
       const resourceNode =
         resourceMap.get(
           `${x},${y}`
@@ -2973,17 +2977,25 @@ function renderWorldFromData({
           ${proceduralRoadHtml}
           ${overlayHtml}
           ${resourceHtml}
+          ${chest ? `<img class="gf-treasure-chest" src="${escapeHtml(chest.image)}" alt="${escapeHtml(chest.name)}" title="${escapeHtml(chest.name)}" style="position:absolute;left:20%;top:20%;width:60%;height:60%;object-fit:contain;z-index:8;pointer-events:none;" />` : ""}
           ${dungeonHtml}
           ${huntClueHtml}
           ${huntTargetHtml}
           ${worldEventMapHtml}
           ${questTargetHtml}
+          ${escort && escort.status === "active" && Number(escort.x) === x && Number(escort.y) === y ? `
+            <div class="gf-escort-marker" title="Escort: ${escapeHtml(escort.name || "Traveler")}" aria-label="Escort NPC">
+              <span class="gf-escort-marker__icon">🚶</span>
+              <span class="gf-escort-marker__name">${escapeHtml(escort.name || "Traveler")}</span>
+            </div>
+          ` : ""}
         </div>
       `);
     }
   }
 
   grid.innerHTML = html.join("");
+  renderSharedCampfireMarkers();
 
   renderNearbyWorldPlayers();
 
@@ -5219,7 +5231,8 @@ function buildNearbyObjectsFromWorldCache(serverObjects = []) {
   const dynamicTypes = new Set([
     "hunt_clue",
     "hunt_target",
-    "world_event_interact"
+    "world_event_interact",
+    "treasure_chest"
   ]);
 
   const dynamicObjects = Array.isArray(serverObjects)
@@ -5266,6 +5279,7 @@ function renderNearbyObjects(objects) {
   list.innerHTML = sorted
     .map(obj => {
 
+      const isTreasureChest = obj.object_type === "treasure_chest";
       const isHuntClue =
         obj.object_type ===
         "hunt_clue";
@@ -5311,6 +5325,9 @@ function renderNearbyObjects(objects) {
             Too Far
           </button>
         `;
+
+        } else if (isTreasureChest) {
+          btn = `<button class="world-interact__btn" onclick="openWorldTreasureChest(${Number(obj.id)},${Number(obj.generation)})">Open Chest</button>`;
 
         } else if (isHuntClue) {
 
@@ -5417,7 +5434,7 @@ function renderNearbyObjects(objects) {
       }
 
       const typeLabel =
-        isHuntClue
+        isTreasureChest ? "Treasure Chest" : isHuntClue
           ? "Hunt Clue"
           : isHuntTarget
             ? "Hunt Quarry"
@@ -6231,7 +6248,7 @@ window.acceptHallowedSmashQuest = acceptHallowedSmashQuest;
 window.turnInHallowedSmashQuest = turnInHallowedSmashQuest;
 window.smashHalloweenPumpkin = smashHalloweenPumpkin;
 
-async function interactWithWorldObject(objectId) {
+async function interactWithWorldObject(objectId, puzzleAction = false) {
   if (isInCombat()) return;
 
   try {
@@ -6240,7 +6257,8 @@ async function interactWithWorldObject(objectId) {
       credentials: "include",
       headers: {
         "Content-Type": "application/json"
-      }
+      },
+      body: JSON.stringify(puzzleAction ? { action: "puzzle" } : {})
     });
 
     const data = await res.json();
@@ -6261,8 +6279,21 @@ async function interactWithWorldObject(objectId) {
       return;
     }
 
+    if (data?.storyPending) {
+      if (window.GuildforgeStory?.show) window.GuildforgeStory.show(data.storyScene);
+      else window.GuildforgeStory?.refresh?.();
+      return;
+    }
+
+    if (data?.openPuzzle) {
+      await openGuildforgePuzzle(data.puzzleId);
+      return;
+    }
+
     if (data?.lore) {
-      openLoreModal(data.lore.title, data.lore.text);
+      openLoreModal(data.lore.title, data.lore.text,
+        data.puzzleAction ? { label: data.puzzleAction.label, objectId } : null,
+        { imageUrl: data.lore.imageUrl, feedback: data.puzzleFeedback });
     }
 
     await loadNearbyObjects();
@@ -6477,22 +6508,15 @@ window.closeRestModal = closeRestModal;
 // =======================
 // LORE MODAL
 // =======================
-function openLoreModal(title, text) {
-  const modal = document.getElementById("loreModal");
-  const titleEl = document.getElementById("loreTitle");
-  const bodyEl = document.getElementById("loreBody");
-
-  if (!modal || !titleEl || !bodyEl) return;
-
-  titleEl.textContent = title || "Discovery";
-  bodyEl.textContent = text || "";
-  modal.classList.remove("hidden");
+function openLoreModal(title, text, action = null, details = {}) {
+  window.GuildforgeInteractions.show({
+    title, text, ...details,
+    actions: action ? [{ label: action.label, run: () => interactWithWorldObject(action.objectId, true) }] : []
+  });
 }
 
 function closeLoreModal() {
-  const modal = document.getElementById("loreModal");
-  if (!modal) return;
-  modal.classList.add("hidden");
+  window.GuildforgeInteractions.close();
 }
 
 /* =========================================
@@ -7158,3 +7182,151 @@ document.addEventListener("DOMContentLoaded", () => {
   bindWorldActivityTrackers();
   loadActiveHuntTracker();
 });
+
+
+async function openWorldTreasureChest(id, generation) {
+  try {
+    const res = await fetch(`/api/world/treasure-chest/${id}/open`, {
+      method: "POST", credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ generation })
+    });
+    const result = await res.json();
+    if (!res.ok) {
+      const message = result.error === "chest_already_opened"
+        ? "Someone has already opened this chest."
+        : result.error === "too_far_away"
+          ? "Stand on the chest tile to open it."
+          : "Could not open the treasure chest.";
+      if (window.GFToast?.show) GFToast.show("Treasure Chest", message, { type: "error", durationMs: 4000 });
+      else console.warn(message);
+    } else {
+      const loot = Array.isArray(result.loot) ? result.loot : [];
+      const lines = loot.map(entry => {
+        const quantity = Math.max(1, Number(entry.quantity) || 1);
+        return entry.kind === "gold"
+          ? `${quantity.toLocaleString()} Gold`
+          : `${String(entry.name || "Item")} ×${quantity}${entry.itemLevel ? ` (Lv. ${entry.itemLevel})` : ""}`;
+      });
+      const rarity = String(result.rarity || "common");
+      const title = `${rarity.charAt(0).toUpperCase()}${rarity.slice(1)} Chest Opened!`;
+      if (window.GFToast?.show) {
+        GFToast.show(title, lines.join(" • ") || "Treasure claimed!", {
+          type: "success", durationMs: 7500
+        });
+      } else console.info(title, lines.join(" • "));
+    }
+    await refreshWorld();
+  } catch (err) {
+    console.error("Treasure chest interaction failed", err);
+    if (window.GFToast?.show) GFToast.show("Treasure Chest", "Could not open the chest.", { type: "error" });
+  }
+}
+window.openWorldTreasureChest = openWorldTreasureChest;
+
+// Puzzle UI v1 — self-contained modal; no additional HTML/CSS required.
+async function openGuildforgePuzzle(puzzleId) {
+  const old=document.getElementById('gf-puzzle-overlay'); if(old) old.remove();
+  const overlay=document.createElement('div');overlay.id='gf-puzzle-overlay';
+  overlay.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.8);z-index:99999;display:grid;place-items:center;padding:20px';
+  const panel=document.createElement('div');panel.style.cssText='width:min(460px,95vw);background:#172234;color:#e9edf7;border:1px solid #61718a;border-radius:12px;padding:24px;text-align:center';
+  overlay.appendChild(panel);document.body.appendChild(overlay);
+  const close=()=>overlay.remove();overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+  async function refresh(){
+    const res=await fetch(`/api/puzzles/${puzzleId}`,{credentials:'include'});const data=await res.json();
+    if(!res.ok){panel.textContent=data.error||'Puzzle unavailable';return;}
+    panel.replaceChildren();
+    const title=document.createElement('h2');title.textContent=data.name;panel.appendChild(title);
+    const clue=document.createElement('p');clue.textContent=data.clue;panel.appendChild(clue);
+    const status=document.createElement('p');status.textContent=data.solved?'The mechanism awakens. Puzzle solved!':`Runes activated: ${data.progress.length} · Mistakes: ${data.attempts}`;panel.appendChild(status);
+    const buttons=document.createElement('div');buttons.style.cssText='display:flex;gap:8px;justify-content:center;flex-wrap:wrap';panel.appendChild(buttons);
+    if(!data.solved) for(const symbol of data.symbols){const b=document.createElement('button');b.textContent=symbol;b.style.cssText='padding:12px 16px;background:#2b3d57;color:white;border:1px solid #8093aa;border-radius:6px;cursor:pointer';buttons.appendChild(b);
+      b.onclick=async()=>{buttons.querySelectorAll('button').forEach(x=>x.disabled=true);try{const r=await fetch(`/api/puzzles/${puzzleId}/action`,{method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol})});const result=await r.json();if(!r.ok)throw new Error(result.error||'Puzzle action failed');await refresh();if(result.solved){if(typeof refreshTrackedQuest==='function')await refreshTrackedQuest();if(typeof loadQuestList==='function')await loadQuestList();}}catch(e){alert(e.message);await refresh();}};
+    }
+    const exit=document.createElement('button');exit.textContent='Close';exit.style.cssText='margin-top:20px;padding:8px 20px';exit.onclick=close;panel.appendChild(exit);
+  }
+  await refresh();
+}
+
+// Shared world campfires. Separate from static world_objects so a fire can
+// expire or be placed by another player without invalidating world tile caches.
+let sharedCampfires = [];
+let sharedCampfirePollInFlight = false;
+
+function renderSharedCampfireMarkers() {
+  const grid = document.getElementById("Grid");
+  if (!grid) return;
+  grid.querySelectorAll(".gf-shared-campfire").forEach(node => node.remove());
+  const now = Date.now();
+  for (const fire of sharedCampfires) {
+    if (Number(fire.expiresAt) <= now) continue;
+    const x = Number(fire.x), y = Number(fire.y);
+    if (!Number.isSafeInteger(x) || !Number.isSafeInteger(y)) continue;
+    const tile = grid.querySelector(`.tile[data-x="${x}"][data-y="${y}"]`);
+    if (!tile) continue;
+    const marker = document.createElement("img");
+    marker.className = "gf-shared-campfire";
+    marker.src = "/images/world/campfire.webp";
+    marker.alt = "";
+    marker.decoding = "async";
+    marker.title = "Shared campfire — rest here for enhanced recovery";
+    marker.setAttribute("aria-label", "Active campfire");
+    tile.appendChild(marker);
+  }
+}
+
+async function refreshSharedCampfires() {
+  if (sharedCampfirePollInFlight || !document.getElementById("Grid")) return;
+  sharedCampfirePollInFlight = true;
+  try {
+    const response = await fetch("/rest/world-campfires", { credentials: "include", cache: "no-store" });
+    if (!response.ok) return;
+    const data = await response.json();
+    if (!data.success || !Array.isArray(data.fires)) return;
+    sharedCampfires = data.fires;
+    renderSharedCampfireMarkers();
+  } catch (error) { console.warn("Campfire update failed", error); }
+  finally { sharedCampfirePollInFlight = false; }
+}
+
+if (!document.getElementById("gf-shared-campfire-style")) {
+  const style = document.createElement("style");
+  style.id = "gf-shared-campfire-style";
+  style.textContent = `.gf-shared-campfire{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:22;pointer-events:none;width:70%;height:70%;object-fit:contain;filter:drop-shadow(0 2px 4px #000);animation:gf-fire-flicker 1.5s ease-in-out infinite alternate}@keyframes gf-fire-flicker{from{filter:drop-shadow(0 1px 3px #a63)}to{filter:drop-shadow(0 2px 7px #f83)}}`;
+  document.head.appendChild(style);
+}
+document.addEventListener("DOMContentLoaded", () => { void refreshSharedCampfires(); });
+window.setInterval(() => { void refreshSharedCampfires(); renderSharedCampfireMarkers(); }, 5000);
+window.refreshSharedCampfires = refreshSharedCampfires;
+
+window.openHuntResonance = async function () {
+  if (isInCombat()) return;
+  try {
+    const response = await fetch('/hunts/resonance');
+    const data = await response.json();
+    if (!response.ok || !data.puzzle) throw new Error(data.error || 'Puzzle unavailable.');
+    document.getElementById('huntResonanceDialog')?.remove();
+    const dialog = document.createElement('dialog');
+    dialog.id = 'huntResonanceDialog';
+    dialog.style.cssText = 'background:#17232c;color:#e2efff;border:1px solid #7299b0;border-radius:10px;padding:24px;max-width:420px';
+    const heading = document.createElement('h2'); heading.textContent = 'Resonance Stones'; dialog.append(heading);
+    for (const hint of data.puzzle.hints) { const line = document.createElement('p'); line.textContent = hint; dialog.append(line); }
+    const message = document.createElement('p'); message.textContent = data.puzzle.ready ? 'Strike each stone once in the correct order.' : 'Complete the tracking objectives to unlock the stones.'; dialog.append(message);
+    const sequence = []; const buttons = [];
+    for (const symbol of ['Frost','Stone','Wind','Thunder']) {
+      const button = document.createElement('button'); button.textContent = symbol; button.disabled = !data.puzzle.ready;
+      button.onclick = () => { sequence.push(symbol); button.disabled = true; message.textContent = sequence.join(' → '); submit.disabled = sequence.length !== 4; };
+      buttons.push(button); dialog.append(button);
+    }
+    const submit = document.createElement('button'); submit.textContent = 'Sound the stones'; submit.disabled = true;
+    const reset = document.createElement('button'); reset.textContent = 'Reset'; reset.onclick = () => { sequence.length = 0; buttons.forEach(b => b.disabled = !data.puzzle.ready); submit.disabled = true; message.textContent = 'Choose the order.'; };
+    submit.onclick = async () => { submit.disabled = true; try {
+      const res = await fetch('/hunts/resonance',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({sequence})});
+      const result = await res.json(); if (!res.ok) throw new Error(result.error);
+      if (!result.progress?.advanced) { reset.click(); message.textContent = 'The stones fall silent. Wait 10 seconds before retrying.'; return; }
+      dialog.close(); await loadActiveHuntTracker(); await loadNearbyObjects(); openLoreModal('The Frozen Maw','The earth trembles. Something is coming.');
+    } catch(e) { reset.click(); message.textContent = e.message; } };
+    const close = document.createElement('button'); close.textContent = 'Close'; close.onclick = () => dialog.close();
+    dialog.append(document.createElement('hr'),submit,reset,close); document.body.append(dialog); dialog.addEventListener('close',()=>dialog.remove()); dialog.showModal();
+  } catch(e) { showErrorToast(e.message); }
+};

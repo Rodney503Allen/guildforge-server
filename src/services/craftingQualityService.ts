@@ -41,6 +41,7 @@ export type CraftingQualityRollArgs = {
   recipeRequiredLevel: number;
   qualityDifficulty?: number;
   qualityWeightBonuses?: Partial<Record<CraftQuality, number>>;
+  familiarity?: number;
 };
 
 const QUALITY_TO_RARITY: Record<CraftQuality, EquipmentRarity> = {
@@ -112,33 +113,8 @@ export function mapCraftQualityToRarity(
   return QUALITY_TO_RARITY[craftQuality] ?? "base";
 }
 
-export async function rollCraftingQuality(
-  args: CraftingQualityRollArgs
-): Promise<CraftingQualityRoll> {
-  const {
-    conn,
-    professionLevel,
-    isSpecialized,
-    recipeRequiredLevel,
-    qualityDifficulty = 0,
-    qualityWeightBonuses = {}
-  } = args;
-
-  const [rows]: any = await conn.query(
-    `
-    SELECT
-      quality_key,
-      required_level,
-      base_weight,
-      requires_specialization
-    FROM crafting_quality_tiers
-    WHERE is_active = 1
-    ORDER BY display_order ASC, id ASC
-    `
-  );
-
-  if (!rows?.length) throw new Error("CRAFT_QUALITY_TIERS_NOT_CONFIGURED");
-
+export function calculateCraftingQualityPool(rows: QualityTierRow[], args: Omit<CraftingQualityRollArgs,"conn">): CraftingQualityRoll["pool"] {
+  const {professionLevel, isSpecialized, recipeRequiredLevel, qualityDifficulty = 0, qualityWeightBonuses = {}, familiarity = 0} = args;
   const level = Math.max(1, Number(professionLevel) || 1);
   const specialized = Boolean(isSpecialized);
 
@@ -168,7 +144,7 @@ export async function rollCraftingQuality(
     const bonusMultiplier = Math.max(0, 1 + bonusPercent / 100);
 
     const progressionMultiplier =
-      craftQuality === "base" ? 1 : skillMultiplier;
+      craftQuality === "base" ? 1 : skillMultiplier * (1 + Math.max(0, Math.min(100, familiarity)) / 200);
 
     const weight =
       baseWeight *
@@ -204,6 +180,39 @@ export async function rollCraftingQuality(
         : 0
   }));
 
+  return pool;
+}
+
+export async function rollCraftingQuality(
+  args: CraftingQualityRollArgs
+): Promise<CraftingQualityRoll> {
+  const {
+    conn,
+    professionLevel,
+    isSpecialized,
+    recipeRequiredLevel,
+    qualityDifficulty = 0,
+    qualityWeightBonuses = {},
+    familiarity = 0
+  } = args;
+
+  const [rows]: any = await conn.query(
+    `
+    SELECT
+      quality_key,
+      required_level,
+      base_weight,
+      requires_specialization
+    FROM crafting_quality_tiers
+    WHERE is_active = 1
+    ORDER BY display_order ASC, id ASC
+    `
+  );
+
+  if (!rows?.length) throw new Error("CRAFT_QUALITY_TIERS_NOT_CONFIGURED");
+
+  const pool = calculateCraftingQualityPool(rows, {professionLevel,isSpecialized,recipeRequiredLevel,qualityDifficulty,qualityWeightBonuses,familiarity});
+  const eligible = pool.map(tier => ({craftQuality:tier.craftQuality,rarity:tier.rarity,weight:tier.weight}));
   const rolledQuality = rollWeighted(
     eligible.map((tier) => ({
       key: tier.craftQuality,

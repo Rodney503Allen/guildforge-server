@@ -300,6 +300,84 @@ export async function useRestConsumable(playerId: number, itemId: number) {
     throw new Error("This consumable has no configured effect.");
   }
 
+  // Immediate HP/SP potions must restore the resource and deduct inventory
+  // in ONE transaction. Locking the player serializes simultaneous uses.
+  // Buff preparations continue through the existing buff-service path below.
+  if (effects.every((effect) => effect.effect_type === "heal" || effect.effect_type === "restore_sp")) {
+    const stats = await getFinalPlayerStats(safePlayerId);
+    const maxHp = Math.max(1, Number(stats?.maxhp) || 1);
+    const maxSp = Math.max(0, Number(stats?.maxspoints) || 0);
+    const conn: any = await db.getConnection();
+    let healed = 0;
+    let restoredSp = 0;
+    let nextHp = 0;
+    let nextSp = 0;
+
+    try {
+      await conn.beginTransaction();
+      const [players]: any = await conn.query(
+        `SELECT hpoints, spoints FROM players WHERE id = ? FOR UPDATE`,
+        [safePlayerId],
+      );
+      const lockedPlayer = players?.[0];
+      if (!lockedPlayer || Number(lockedPlayer.hpoints) <= 0) {
+        throw new Error("You cannot use consumables while dead.");
+      }
+      const [enemies]: any = await conn.query(
+        `SELECT id FROM player_creatures WHERE player_id = ? LIMIT 1`,
+        [safePlayerId],
+      );
+      if (enemies?.length) throw new Error("You cannot use Rest consumables while in combat.");
+
+      const currentHp = Number(lockedPlayer.hpoints) || 0;
+      const currentSp = Number(lockedPlayer.spoints) || 0;
+      const hpAmount = effects.filter(e => e.effect_type === "heal")
+        .reduce((sum, e) => sum + Math.max(0, Math.floor(e.effect_value)), 0);
+      const spAmount = effects.filter(e => e.effect_type === "restore_sp")
+        .reduce((sum, e) => sum + Math.max(0, Math.floor(e.effect_value)), 0);
+      nextHp = Math.min(maxHp, currentHp + hpAmount);
+      nextSp = Math.min(maxSp, currentSp + spAmount);
+      healed = Math.max(0, nextHp - currentHp);
+      restoredSp = Math.max(0, nextSp - currentSp);
+      if (healed === 0 && restoredSp === 0) {
+        throw new Error("Your Health and Spirit are already full, or this potion has no restorative effect.");
+      }
+
+      await consumeOneInventoryItem(conn, safePlayerId, safeItemId);
+      await conn.query(
+        `UPDATE players SET hpoints = ?, spoints = ? WHERE id = ?`,
+        [nextHp, nextSp, safePlayerId],
+      );
+      await conn.commit();
+    } catch (error) {
+      await conn.rollback();
+      throw error;
+    } finally {
+      conn.release();
+    }
+
+    // Publish only after the successful commit.
+    try {
+      publishPlayerStatePatch(safePlayerId, {
+        hpoints: nextHp, spoints: nextSp, maxhp: maxHp, maxspoints: maxSp,
+        refreshDerivedStats: false,
+      });
+    } catch (error) {
+      console.error("Rest potion state notification failed:", error);
+    }
+    let activeBuffs: Awaited<ReturnType<typeof getActiveConsumableBuffs>> = [];
+    try { activeBuffs = await getActiveConsumableBuffs(safePlayerId); }
+    catch (error) { console.error("Rest potion buff refresh failed:", error); }
+    return {
+      itemId: safeItemId,
+      itemName: String(item.name || "Consumable"),
+      healed,
+      restoredSp,
+      appliedBuffs: [] as Array<{ stat: string; value: number; durationSeconds: number }>,
+      activeBuffs,
+    };
+  }
+
   const conn: any = await db.getConnection();
 
   try {

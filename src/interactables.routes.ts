@@ -1,6 +1,7 @@
 // routes/interactables.routes.ts
 import express from "express";
 import { db } from "./db";
+import { interactWithPuzzleNode } from "./services/puzzleWorldService";
 
 const router = express.Router();
 
@@ -49,6 +50,26 @@ router.post("/world/interact/:id", requireLogin, async (req: any, res) => {
       return res.status(404).json({ error: "world_object_not_found" });
     }
 
+    // Server-side visibility guard: a hidden puzzle-revealed object must not be usable by guessing its ID.
+    const [[visibility]]: any = await conn.query(`
+      SELECT pv.visibility AS player_visibility,
+        EXISTS (
+          SELECT 1 FROM puzzles p
+          JOIN JSON_TABLE(p.config_json, '$.onSuccess.revealObjectIds[*]'
+            COLUMNS (object_id INT PATH '$')) jt ON jt.object_id = ?
+          WHERE p.is_active = 1
+        ) AS requires_reveal
+      FROM world_objects wo
+      LEFT JOIN player_puzzle_object_visibility pv
+        ON pv.world_object_id = wo.id AND pv.player_id = ?
+      WHERE wo.id = ? LIMIT 1
+    `, [worldObjectId, playerId, worldObjectId]);
+    if (visibility?.player_visibility === 'hide' ||
+        (Number(visibility?.requires_reveal) && visibility?.player_visibility !== 'reveal')) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'world_object_not_found' });
+    }
+
     // 2) Check player range
     const [[player]]: any = await conn.query(
       `
@@ -74,6 +95,59 @@ router.post("/world/interact/:id", requireLogin, async (req: any, res) => {
       return res.status(400).json({ error: "too_far_away" });
     }
 
+    // Multi-object puzzles: process mapped world objects before legacy puzzle/INTERACT logic.
+    // Close the read transaction first; the puzzle service manages its own locked transaction.
+    await conn.commit();
+    const nodeResult = await interactWithPuzzleNode(playerId, worldObjectId);
+    if (nodeResult) {
+      // Existing world.js already renders lore, so no frontend replacement is required.
+      const feedback = nodeResult.puzzleFeedback;
+      return res.json({ ...nodeResult, lore: { title: feedback.title, text: feedback.text } });
+    }
+    await conn.beginTransaction();
+
+    // Puzzle objects use their own solution flow instead of completing an
+    // INTERACT objective immediately. Proximity has already been verified.
+    // Only expose a puzzle while its matching PUZZLE objective is active.
+    const [[puzzle]]: any = await conn.query(
+      `
+      SELECT p.id
+      FROM puzzles p
+      JOIN quest_objectives qo
+        ON qo.target_world_object_id = p.world_object_id
+       AND qo.type = 'PUZZLE'
+      JOIN player_quest_objectives pqo
+        ON pqo.objective_id = qo.id
+      JOIN player_quests pq
+        ON pq.id = pqo.player_quest_id
+      WHERE p.world_object_id = ?
+        AND p.is_active = 1
+        AND pq.player_id = ?
+        AND pq.status = 'active'
+        AND pqo.is_complete = 0
+        AND qo.step_order = (
+          SELECT MIN(qo2.step_order)
+          FROM quest_objectives qo2
+          JOIN player_quest_objectives pqo2
+            ON pqo2.objective_id = qo2.id
+          WHERE pqo2.player_quest_id = pq.id
+            AND pqo2.is_complete = 0
+            AND qo2.is_optional = 0
+        )
+      LIMIT 1
+      `,
+      [worldObjectId, playerId]
+    );
+
+    if (puzzle) {
+      await conn.commit();
+      return res.json({
+        success: true,
+        openPuzzle: true,
+        puzzleId: Number(puzzle.id),
+      });
+    }
+
     // 3) Find matching active INTERACT objective
     const [[objective]]: any = await conn.query(
       `
@@ -97,7 +171,7 @@ router.post("/world/interact/:id", requireLogin, async (req: any, res) => {
       JOIN player_quest_objectives pqo
         ON pqo.player_quest_id = pq.id
       JOIN quest_objectives qo
-        ON qo.id = pqo.quest_objective_id
+        ON qo.id = pqo.objective_id
       LEFT JOIN items i
         ON i.id = qo.target_item_id
       WHERE pq.player_id = ?

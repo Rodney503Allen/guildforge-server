@@ -86,6 +86,7 @@ async function loadInstanceEncounterState(
   const phase = String(row.current_phase) as DungeonEncounterState["phase"];
   const roomId = Number(row.current_room_id);
   const wave = Number(row.current_wave ?? 1);
+  
 
   let waveDefinition: DungeonEncounterState["waveDefinition"] = null;
 

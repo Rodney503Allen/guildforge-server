@@ -13,11 +13,16 @@ type GatherResult = {
     itemId: number;
     name: string;
     quantity: number;
+    materialGrade?: "blemished" | "standard" | "pristine";
   }[];
   leveledUp?: boolean;
   newLevel?: number;
   levelsGained?: number;
 };
+
+type MaterialGrade = "blemished" | "standard" | "pristine";
+const gradeToQuality = (grade?: MaterialGrade): 0 | 1 | 2 =>
+  grade === "blemished" ? 0 : grade === "pristine" ? 2 : 1;
 
 async function countNewGatheringSlots(
   conn: any,
@@ -26,7 +31,7 @@ async function countNewGatheringSlots(
 ) {
   if (!rewards.length) return 0;
 
-  const neededByItem = new Map<number, number>();
+  const neededByItem = new Map<string, { itemId: number; quality: number; quantity: number }>();
 
   for (const reward of rewards) {
     const itemId = Number(reward.itemId);
@@ -34,18 +39,22 @@ async function countNewGatheringSlots(
 
     if (!itemId) continue;
 
-    neededByItem.set(itemId, (neededByItem.get(itemId) || 0) + qty);
+    const quality = gradeToQuality(reward.materialGrade);
+    const key = `${itemId}:${quality}`;
+    const prior = neededByItem.get(key);
+    neededByItem.set(key, { itemId, quality, quantity: (prior?.quantity || 0) + qty });
   }
 
   let newSlotsNeeded = 0;
 
-  for (const [itemId, qtyNeeded] of neededByItem) {
+  for (const { itemId, quality, quantity: qtyNeeded } of neededByItem.values()) {
     const [stackRows]: any = await conn.query(
       `
       SELECT quantity
       FROM inventory
       WHERE player_id = ?
         AND item_id = ?
+        AND material_quality = ?
         AND player_item_id IS NULL
         AND equipped = 0
         AND randid IS NULL
@@ -53,7 +62,7 @@ async function countNewGatheringSlots(
       ORDER BY inventory_id ASC
       FOR UPDATE
       `,
-      [playerId, itemId]
+      [playerId, itemId, quality]
     );
 
     let remaining = qtyNeeded;
@@ -259,6 +268,24 @@ export async function gatherNode(playerId: number, spawnedNodeId: number): Promi
       [node.nodeId]
     );
 
+    // During migration the mapping identifies which resource IDs are graded.
+    // Award only the base item ID; quality lives on the inventory stack.
+    // Also handle legacy drop rows pointing at a variant ID.
+    const dropIds = [...new Set(dropRows.map((row: any) => Number(row.item_id)))];
+    const gradedBaseByItem = new Map<number, number>();
+    if (dropIds.length) {
+      const placeholders = dropIds.map(() => "?").join(",");
+      const [gradeRows]: any = await conn.query(
+        `SELECT item_id, base_item_id FROM crafting_material_grades
+         WHERE item_id IN (${placeholders}) OR base_item_id IN (${placeholders})`,
+        [...dropIds, ...dropIds]
+      );
+      for (const row of gradeRows) {
+        gradedBaseByItem.set(Number(row.item_id), Number(row.base_item_id));
+        gradedBaseByItem.set(Number(row.base_item_id), Number(row.base_item_id));
+      }
+    }
+
     const gatheredItems: GatherResult["gatheredItems"] = [];
     const yieldMultiplier = Number(node.yield_multiplier ?? 1);
 
@@ -269,11 +296,32 @@ export async function gatherNode(playerId: number, spawnedNodeId: number): Promi
         const baseQty = Math.floor(Math.random() * (max - min + 1)) + min;
         const quantity = Math.max(1, Math.floor(baseQty * yieldMultiplier));
 
-        gatheredItems.push({
-          itemId: Number(drop.item_id),
-          name: drop.itemName,
-          quantity,
-        });
+        const baseId = gradedBaseByItem.get(Number(drop.item_id));
+        if (!baseId) {
+          gatheredItems.push({
+            itemId: Number(drop.item_id),
+            name: drop.itemName,
+            quantity,
+          });
+        } else {
+          const gradeCounts = { blemished: 0, standard: 0, pristine: 0 };
+          for (let n = 0; n < quantity; n++) {
+            const roll = Math.random();
+            if (roll < 0.50) gradeCounts.blemished++;
+            else if (roll < 0.85) gradeCounts.standard++;
+            else gradeCounts.pristine++;
+          }
+          for (const grade of ["blemished", "standard", "pristine"] as const) {
+            const amount = gradeCounts[grade];
+            if (!amount) continue;
+            gatheredItems.push({
+              itemId: baseId,
+              name: `${grade === "standard" ? "" : grade === "blemished" ? "Blemished " : "Pristine "}${drop.itemName.replace(/^(Blemished|Pristine) /, "")}`,
+              quantity: amount,
+              materialGrade: grade,
+            });
+          }
+        }
       }
     }
 
@@ -285,7 +333,7 @@ export async function gatherNode(playerId: number, spawnedNodeId: number): Promi
     }
 
     for (const item of gatheredItems) {
-      await addItemWithConn(conn, playerId, item.itemId, item.quantity);
+      await addItemWithConn(conn, playerId, item.itemId, item.quantity, gradeToQuality(item.materialGrade));
     }
 
     let xpGained = Math.floor(Number(node.base_xp) * Number(node.xp_multiplier ?? 1));

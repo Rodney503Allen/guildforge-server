@@ -1345,3 +1345,14 @@ document.addEventListener(
   "DOMContentLoaded",
   loadSkillSelectionUI
 );
+// Grade only known material variants, without changing equipment rarity.
+function gfApplyMaterialGrades(root = document) {
+  const selectors = '.inv-item, .craft-ingredient, .craft-material, .shop-item, .trade-item, .loot-item';
+  root.querySelectorAll(selectors).forEach(el => {
+    const name = String(el.dataset.name || el.dataset.search || el.getAttribute('aria-label') || '').trim();
+    const match = name.match(/^(Blemished |Pristine )?(Iron|Steel) Ingot(?:\b|$)/i);
+    if (!match) return;
+    el.dataset.materialGrade = /^Blemished /i.test(name) ? 'blemished' : /^Pristine /i.test(name) ? 'pristine' : 'standard';
+  });
+}
+document.addEventListener('DOMContentLoaded', () => gfApplyMaterialGrades());

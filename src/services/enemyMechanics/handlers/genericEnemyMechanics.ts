@@ -21,6 +21,7 @@ export const enemySingleTargetAttack: EnemyMechanicHandler = async (
   await context.adapter.attackPlayer(target.playerId, {
     damageMultiplier: Math.max(0, configNumber(context, "damageMultiplier", 1)),
     abilityName: context.definition.name,
+    statusEffect: context.definition.config.statusEffect === "bleed" ? "bleed" : context.definition.config.statusEffect === "frost" ? "frost" : undefined,
   });
 
   return { ok: true };
@@ -36,6 +37,7 @@ export const enemyPartyAttack: EnemyMechanicHandler = async (context) => {
     await context.adapter.attackPlayer(target.playerId, {
       damageMultiplier,
       abilityName: context.definition.name,
+    statusEffect: context.definition.config.statusEffect === "bleed" ? "bleed" : context.definition.config.statusEffect === "frost" ? "frost" : undefined,
     });
   }
 
@@ -85,6 +87,11 @@ export const genericEnemyMechanicHandlers: Record<
   string,
   EnemyMechanicHandler
 > = {
+  enemy_enrage: async context => {
+    if (!context.adapter.enrageEnemy) return { ok: false, log: "Enrage unsupported in this encounter." };
+    await context.adapter.enrageEnemy(configNumber(context, "damageMultiplier", 1.25), configNumber(context, "speedMultiplier", 1.2));
+    return { ok: true, log: `${context.adapter.enemyName} enters a furious rage!` };
+  },
   enemy_single_target_attack: enemySingleTargetAttack,
   enemy_party_attack: enemyPartyAttack,
   enemy_self_heal: enemySelfHeal,

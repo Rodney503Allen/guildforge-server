@@ -632,3 +632,204 @@ body{
     min-width:100px;
   }
 }
+
+/* Compact potion inventory — overrides the legacy full-width rows */
+.consumables-card { min-width: 0; }
+.consumable-list {
+  display:grid; grid-template-columns:repeat(auto-fill, 48px);
+  justify-content:start; align-content:start; gap:8px;
+  max-height:184px; overflow-y:auto; overflow-x:visible;
+  padding:5px 3px 12px; scrollbar-width:thin;
+}
+.rest-consumable-slot {
+  appearance:none; position:relative; display:block; width:48px; height:48px;
+  padding:3px; border:1px solid rgba(200,163,75,.30); border-radius:8px;
+  background:linear-gradient(145deg,#26313a,#0d1118); color:var(--ink);
+  cursor:context-menu; isolation:isolate;
+}
+.rest-consumable-slot:hover, .rest-consumable-slot:focus-visible {
+  border-color:var(--gold); box-shadow:0 0 0 1px rgba(200,163,75,.25);
+  z-index:5; outline:none;
+}
+.rest-consumable-slot:disabled { opacity:.45; cursor:not-allowed; }
+.rest-consumable-slot.rest-consuming { opacity:.55; pointer-events:none; }
+.rest-consumable-art { display:grid; place-items:center; width:100%; height:100%; font-size:25px; }
+.rest-consumable-art img { width:100%; height:100%; object-fit:contain; }
+.rest-consumable-count {
+  position:absolute; right:1px; bottom:0; padding:0 3px; border-radius:3px;
+  background:rgba(0,0,0,.84); color:#f1e6c8; font-size:11px;
+  font-weight:800; line-height:16px; text-shadow:0 1px 2px #000;
+}
+/* Fixed positioning is supplied by JS to keep tooltips out of the scroll container. */
+.rest-consumable-tooltip {
+  display:none; position:fixed; z-index:300100; width:220px;
+  max-width:calc(100vw - 20px); padding:11px 12px; border-radius:9px;
+  border:1px solid rgba(200,163,75,.55); background:#10161e;
+  box-shadow:0 10px 32px rgba(0,0,0,.8); color:#d7dbe2;
+  text-align:left; white-space:normal; pointer-events:none;
+  font-size:12px; line-height:1.35;
+}
+.rest-consumable-tooltip strong { display:block; color:#e4c88c; font-size:13px; margin-bottom:3px; }
+.rest-consumable-tooltip span { display:block; margin-top:4px; }
+.rest-consumable-tooltip .rest-consumable-family { color:#b8a77e; font-size:10px; text-transform:uppercase; }
+.rest-consumable-tooltip .rest-consumable-effect { color:#9bd58f; }
+.rest-consumable-tooltip em { display:block; margin-top:8px; color:#a6b0bc; font-style:normal; }
+.rest-consumable-slot:hover .rest-consumable-tooltip,
+.rest-consumable-slot:focus-visible .rest-consumable-tooltip { display:block; }
+.rest-modal-content .consumable-list { display:grid; grid-template-columns:repeat(auto-fill,48px); }
+@media(max-width:650px) { .consumable-list { grid-template-columns:repeat(auto-fill,48px); } }
+
+/* Survival crafting */
+.survival-craft-toggle{cursor:pointer}.survival-craft-toggle:hover{border-color:rgba(200,163,75,.45)}
+.survival-crafting{display:block}.survival-crafting[hidden]{display:none!important}
+.survival-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.survival-head span{color:var(--muted);font-size:12px}.survival-recipes{display:grid;gap:8px}
+.survival-recipe{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px;border:1px solid var(--frame);border-radius:10px;background:rgba(0,0,0,.2)}
+.survival-recipe strong{display:block;font-size:14px}.survival-recipe small{display:block;color:var(--muted);margin-top:4px}
+
+/* Survival crafting popup, independent of the Rest card layout. */
+.survival-modal[hidden] { display:none !important; }
+.survival-modal { position:fixed; inset:0; z-index:100050; display:flex; align-items:center; justify-content:center; padding:16px; }
+.survival-modal-backdrop { position:absolute; inset:0; background:rgba(0,0,0,.78); }
+.survival-modal-panel { position:relative; width:min(540px,96vw); max-height:min(650px,88vh); overflow-y:auto; padding:22px; border:1px solid rgba(200,163,75,.45); border-top:2px solid var(--gold); border-radius:16px; background:linear-gradient(180deg,#151c25,#090e14); box-shadow:0 22px 70px rgba(0,0,0,.85); }
+.survival-modal-panel .survival-head { margin-bottom:18px; }
+.survival-modal-panel .survival-head h2 { color:var(--gold); margin:0 0 6px; font-size:21px; }
+.survival-modal-panel .survival-recipes { gap:12px; }
+.survival-modal-panel .survival-recipe { padding:16px; }
+.survival-modal-panel .survival-recipe .rest-btn { flex-shrink:0; }
+@media(max-width:450px) { .survival-modal-panel { padding:14px; } .survival-modal-panel .survival-recipe { gap:8px; padding:12px; } }
+
+/* Timed Survival crafting progress */
+.survival-recipe { flex-wrap:wrap; }
+.survival-craft-progress { flex:0 0 100%; width:100%; margin-top:7px; }
+.survival-craft-progress[hidden] { display:none!important; }
+.survival-craft-progress-track { height:9px; overflow:hidden; border:1px solid rgba(200,163,75,.38); border-radius:6px; background:#111820; }
+.survival-craft-progress-fill { height:100%; width:0; background:linear-gradient(90deg,#a35a28,#d4a94b); }
+.survival-craft-progress-label { display:block; margin-top:5px; color:var(--gold)!important; }
+
+/* ============================================================
+   GUILDFORGE REST — CHARACTER-SCREEN VISUAL ALIGNMENT
+   Styling only: no gameplay, timers, or markup changes.
+   ============================================================ */
+:root{
+  --panel2:#0a0f15;
+  --iron:#2b3440;
+  --blood:#7a1e1e;
+  --bone:#c9b89a;
+  --good:#3bd18a;
+  --rest-gold:#c8a34b;
+}
+body{
+  font-family:Cinzel,ui-serif,Georgia,"Times New Roman",serif;
+  background:
+    radial-gradient(1100px 620px at 14% 0%,rgba(182,75,46,.16),transparent 62%),
+    radial-gradient(900px 540px at 86% 9%,rgba(200,163,75,.10),transparent 58%),
+    linear-gradient(180deg,#07090c,#0b0f14 44%,#05070a 100%);
+}
+body::before{
+  content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.14;
+  background:linear-gradient(90deg,rgba(200,163,75,.10),transparent 12%,transparent 88%,rgba(200,163,75,.08)),
+    repeating-linear-gradient(0deg,rgba(255,255,255,.035) 0 1px,transparent 1px 4px);
+  mix-blend-mode:overlay;
+}
+.rest-panel{
+  position:relative;isolation:isolate;overflow:visible;
+  border:0;border-radius:0;
+  background:radial-gradient(700px 320px at 16% 0%,rgba(182,75,46,.10),transparent 60%),
+    linear-gradient(180deg,rgba(255,255,255,.035),rgba(0,0,0,.22)),rgba(7,10,14,.96);
+  box-shadow:0 30px 90px rgba(0,0,0,.70),inset 0 1px 0 rgba(255,255,255,.05);
+}
+/* Same ornamental PNGs and border slicing as Character. */
+.rest-panel::after,.rest-card::after,.rest-scene::after,.survival-modal-panel::after{
+  content:"";position:absolute;inset:0;z-index:5;pointer-events:none;
+  border:1px solid transparent;border-image-repeat:stretch;border-image-outset:0;
+}
+.rest-panel::after{
+  border-image-source:url('/images/ui/main_border.png');border-image-slice:16;border-image-width:18px;
+  filter:drop-shadow(0 18px 34px rgba(0,0,0,.55));
+}
+.rest-hero{
+  position:relative;z-index:1;padding:20px 24px 22px;
+  border-bottom:1px solid rgba(200,163,75,.15);
+  background:radial-gradient(650px 230px at 16% 0%,rgba(182,75,46,.12),transparent 62%);
+}
+.rest-kicker{color:var(--gold);letter-spacing:.15em;font:800 11px system-ui,sans-serif;}
+.rest-hero h1{color:var(--bone);font-size:25px;letter-spacing:1px;text-transform:uppercase;text-shadow:0 10px 18px rgba(0,0,0,.75);}
+.rest-hero p,.rest-card p,.scene-overlay p,.activity-card p,.survival-recipe small{
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+}
+.rest-grid{position:relative;z-index:1;padding:20px;gap:16px;}
+.rest-scene{
+  isolation:isolate;min-width:0;border:0;border-radius:0;
+  box-shadow:inset 0 0 25px rgba(0,0,0,.55);
+}
+.rest-scene::after,.rest-card::after{
+  border-image-source:url('/images/ui/panel_border.png');border-image-slice:16;border-image-width:13px;
+  filter:brightness(.92) drop-shadow(0 10px 22px rgba(0,0,0,.42));
+}
+.rest-card{
+  position:relative;isolation:isolate;min-width:0;
+  border:0;border-radius:0;
+  background:radial-gradient(440px 190px at 20% 0%,rgba(182,75,46,.10),transparent 60%),
+    linear-gradient(180deg,rgba(14,19,26,.94),rgba(8,12,17,.94));
+  box-shadow:0 16px 38px rgba(0,0,0,.42),inset 0 1px 0 rgba(255,255,255,.04);
+}
+.rest-card > *{position:relative;z-index:1;}
+.rest-card h2,.activity-card h3{color:var(--bone);text-transform:uppercase;letter-spacing:.6px;}
+.rest-card-icon{border-color:rgba(200,163,75,.25);border-radius:10px;background:rgba(0,0,0,.25);}
+.scene-overlay{
+  z-index:1;border:1px solid rgba(200,163,75,.24);border-radius:8px;
+  background:rgba(7,10,14,.86);box-shadow:0 10px 30px rgba(0,0,0,.48);
+}
+.camp-status{color:var(--bone);letter-spacing:.35px;}
+.rest-btn{
+  border:1px solid rgba(200,163,75,.38);border-radius:9px;
+  background:linear-gradient(180deg,rgba(200,163,75,.17),rgba(0,0,0,.28));
+  color:var(--bone);font:800 12px system-ui,sans-serif;
+  transition:transform .12s ease,border-color .12s ease,box-shadow .12s ease,filter .12s ease;
+}
+.rest-btn:hover:not(:disabled){transform:translateY(-1px);border-color:var(--gold);box-shadow:0 0 16px rgba(200,163,75,.16);filter:brightness(1.08);}
+.rest-btn:active:not(:disabled){transform:translateY(0);}
+.rest-btn:focus-visible,.activity-card:focus-visible,.rest-consumable-slot:focus-visible{
+  outline:2px solid var(--gold);outline-offset:2px;
+}
+.rest-btn.primary{background:linear-gradient(180deg,rgba(59,209,138,.22),rgba(10,35,24,.55));border-color:rgba(59,209,138,.48);color:#b9eed2;}
+.rest-btn.danger{background:linear-gradient(180deg,rgba(182,75,46,.24),rgba(122,30,30,.26));border-color:rgba(122,30,30,.52);color:#f5ded8;}
+.rest-btn.ghost{background:rgba(0,0,0,.24);border-color:rgba(255,255,255,.12);color:var(--muted);}
+.activity-card,.survival-recipe,.active-effect-row,.rest-empty-state{
+  border:1px solid rgba(255,255,255,.085);border-radius:11px;
+  background:linear-gradient(180deg,rgba(255,255,255,.025),rgba(0,0,0,.18)),rgba(0,0,0,.20);
+  box-shadow:inset 0 0 14px rgba(0,0,0,.26);
+}
+.activity-card:hover:not(.locked),.survival-recipe:hover{border-color:rgba(200,163,75,.42);box-shadow:0 0 18px rgba(200,163,75,.10),inset 0 0 14px rgba(0,0,0,.26);}
+.activity-card span,.active-effect-row strong{color:var(--gold);}
+.rest-consumable-slot{border-color:rgba(255,255,255,.12);border-radius:11px;background:rgba(0,0,0,.27);box-shadow:inset 0 0 14px rgba(0,0,0,.82);}
+.rest-consumable-slot:hover{border-color:var(--gold);box-shadow:0 0 18px rgba(200,163,75,.16),inset 0 0 14px rgba(0,0,0,.82);}
+.rest-consumable-tooltip{border-color:rgba(200,163,75,.45);border-radius:10px;background:#0e131a;}
+.rest-modal-backdrop,.survival-modal-backdrop{background:rgba(2,4,7,.86);backdrop-filter:blur(5px);}
+.rest-modal-content{border-radius:0;overflow-y:auto;}
+.rest-modal-content .rest-panel{overflow:visible;}
+.survival-modal-panel{
+  isolation:isolate;overflow-y:auto;border:0;border-radius:0;
+  background:radial-gradient(600px 280px at 12% 0%,rgba(182,75,46,.13),transparent 62%),
+    linear-gradient(180deg,#0e131a,#080c11);
+  box-shadow:0 36px 100px rgba(0,0,0,.85);
+}
+.survival-modal-panel::after{
+  border-image-source:url('/images/ui/main_border.png');border-image-slice:16;border-image-width:18px;
+}
+.survival-modal-panel .survival-head h2{color:var(--bone);text-transform:uppercase;letter-spacing:.8px;}
+.survival-modal-panel .survival-head{padding-bottom:12px;border-bottom:1px solid rgba(255,255,255,.07);}
+.survival-craft-progress-track{height:10px;border:1px solid rgba(255,255,255,.10);border-radius:999px;background:rgba(0,0,0,.35);box-shadow:inset 0 0 10px rgba(0,0,0,.75);}
+.survival-craft-progress-fill{border-radius:inherit;background:linear-gradient(90deg,var(--ember),var(--gold));box-shadow:0 0 14px rgba(200,163,75,.28);}
+.survival-craft-progress-label{font:800 11px system-ui,sans-serif;}
+@media(max-width:650px){.rest-grid{padding:12px;gap:12px}.rest-hero{padding:14px 16px}.rest-hero h1{font-size:21px}.survival-modal-panel{padding:16px}}
+@media(prefers-reduced-motion:reduce){.rest-btn,.activity-card,.rest-consumable-slot{transition:none}}
+
+/* Portal potion tooltips above all Rest frames, scroll containers, and modals. */
+body > .rest-consumable-tooltip.rest-tooltip-portal {
+  display:block !important; position:fixed !important; z-index:2147483000 !important;
+  pointer-events:none; margin:0;
+}
+/* The nested original is only a template; the visible copy lives on <body>. */
+.rest-consumable-slot .rest-consumable-tooltip { display:none !important; }

@@ -96,227 +96,67 @@ export async function createDungeonBossLootRollsWithConn(
     bossCreatureId,
   } = args;
 
-  const [entries]: any =
-    await conn.query(
-      `
-        SELECT
-          id,
-          reward_type,
-          reward_id,
-          drop_chance,
-          min_quantity,
-          max_quantity,
-          item_level_override
+  // Caller must hold a transaction. Serialize generation for this instance.
+  const [[instance]]: any = await conn.query(
+    `SELECT dungeon_id FROM dungeon_instances WHERE id = ? FOR UPDATE`,
+    [instanceId],
+  );
+  if (!instance) throw new Error("Dungeon instance not found.");
 
-        FROM dungeon_boss_loot
+  const [[existing]]: any = await conn.query(
+    `SELECT id FROM dungeon_loot_rolls
+     WHERE instance_id = ? AND room_id = ? LIMIT 1`,
+    [instanceId, roomId],
+  );
+  if (existing) return { created: 0 };
 
-        WHERE room_id = ?
-          AND is_active = 1
-
-        ORDER BY
-          display_order ASC,
-          id ASC
-      `,
-      [roomId],
-    );
-
-  let created = 0;
-
-  for (
-    const entry of
-    entries ?? []
-  ) {
-    const chance =
-      Math.max(
-        0,
-        Math.min(
-          1,
-          Number(
-            entry.drop_chance ??
-            0
-          ),
-        ),
-      );
-
-    if (
-      Math.random() >
-      chance
-    ) {
-      continue;
-    }
-
-    const minQty =
-      Math.max(
-        1,
-        Number(
-          entry.min_quantity ??
-          1
-        ),
-      );
-
-    const maxQty =
-      Math.max(
-        minQty,
-        Number(
-          entry.max_quantity ??
-          minQty
-        ),
-      );
-
-    const quantity =
-      randomIntInclusive(
-        minQty,
-        maxQty,
-      );
-
-    let itemLevel:
-      number | null =
-      entry.item_level_override == null
-        ? null
-        : Number(
-            entry.item_level_override
-          );
-
-    if (
-      String(
-        entry.reward_type
-      ) === "item_base" &&
-      itemLevel == null
-    ) {
-      const [[boss]]: any =
-        await conn.query(
-          `
-            SELECT level
-            FROM creatures
-            WHERE id = ?
-            LIMIT 1
-          `,
-          [
-            bossCreatureId
-          ],
-        );
-
-      itemLevel =
-        Math.max(
-          1,
-          Number(
-            boss?.level ??
-            1
-          ),
-        );
-    }
-
-    let generatedName:
-      string | null =
-      null;
-
-    let generatedRarity:
-      LootRarity | null =
-      null;
-
-    let generatedRollJson:
-      string | null =
-      null;
-
-    if (
-      String(
-        entry.reward_type
-      ) === "item_base"
-    ) {
-      const preview =
-        await generateLootPreviewFromBaseItem({
-          baseItemId:
-            Number(
-              entry.reward_id
-            ),
-
-          itemLevel:
-            Math.max(
-              1,
-              Number(
-                itemLevel ??
-                1
-              ),
-            ),
-
-          rarityOverride:
-            rollDungeonBossRarity(),
-
-          conn,
-        });
-
-      if (!preview) {
-        throw new Error(
-          "Could not generate dungeon boss loot preview.",
-        );
-      }
-
-      generatedName =
-        preview.name;
-
-      generatedRarity =
-        preview.rarity;
-
-      generatedRollJson =
-        JSON.stringify(
-          preview.affixes
-        );
-    }
-
-    const [insert]: any =
-      await conn.query(
-        `
-          INSERT IGNORE INTO dungeon_loot_rolls (
-            instance_id,
-            room_id,
-            boss_creature_id,
-            loot_entry_id,
-            reward_type,
-            reward_id,
-            quantity,
-            item_level,
-            generated_name,
-            generated_rarity,
-            generated_roll_json,
-            status
-          )
-          VALUES (
-            ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open'
-          )
-        `,
-        [
-          instanceId,
-          roomId,
-          bossCreatureId,
-          Number(entry.id),
-          String(
-            entry.reward_type
-          ),
-          Number(
-            entry.reward_id
-          ),
-          quantity,
-          itemLevel,
-          generatedName,
-          generatedRarity,
-          generatedRollJson,
-        ],
-      );
-
-    if (
-      Number(
-        insert?.affectedRows ??
-        0
-      ) >
-      0
-    ) {
-      created++;
-    }
+  const [[dungeon]]: any = await conn.query(
+    `SELECT COALESCE(boss_loot_item_level, recommended_level, min_level) AS item_level
+     FROM dungeons WHERE id = ?`,
+    [instance.dungeon_id],
+  );
+  const itemLevel = Number(dungeon?.item_level);
+  if (!Number.isInteger(itemLevel) || itemLevel < 1) {
+    throw new Error("Invalid dungeon boss loot item level.");
   }
 
-  return {
-    created,
-  };
+  const [bases]: any = await conn.query(
+    `SELECT id, item_type, armor_weight FROM item_bases
+     WHERE is_active = 1 AND dungeon_random_eligible = 1
+       AND required_level <= ? AND (max_level IS NULL OR max_level >= ?)
+       AND item_type IN ('armor', 'weapon', 'offhand')`,
+    [itemLevel, itemLevel],
+  );
+  const groups: any[][] = [[], [], [], []];
+  for (const base of bases ?? []) {
+    const index = base.item_type === "armor"
+      ? ["light", "medium", "heavy"].indexOf(String(base.armor_weight))
+      : 3;
+    if (index >= 0) groups[index].push(base);
+  }
+  const available = groups.filter(group => group.length > 0);
+  if (!available.length) throw new Error("No eligible dungeon equipment bases.");
+  const group = available[randomIntInclusive(0, available.length - 1)];
+  const base = group[randomIntInclusive(0, group.length - 1)];
+  const preview = await generateLootPreviewFromBaseItem({
+    baseItemId: Number(base.id),
+    itemLevel,
+    rarityOverride: rollDungeonBossRarity(),
+    conn,
+  });
+  if (!preview) throw new Error("Could not generate dungeon boss loot preview.");
+
+  // Zero is the reserved dynamic-roll key; legacy rolls retain their original IDs.
+  const [insert]: any = await conn.query(
+    `INSERT INTO dungeon_loot_rolls (
+       instance_id, room_id, boss_creature_id, loot_entry_id,
+       reward_type, reward_id, quantity, item_level,
+       generated_name, generated_rarity, generated_roll_json, status
+     ) VALUES (?, ?, ?, 0, 'item_base', ?, 1, ?, ?, ?, ?, 'open')`,
+    [instanceId, roomId, bossCreatureId, Number(base.id), itemLevel,
+      preview.name, preview.rarity, JSON.stringify(preview.affixes)],
+  );
+  return { created: Number(insert.affectedRows ?? 0) };
 }
 
 async function awardDungeonLootWithConn(

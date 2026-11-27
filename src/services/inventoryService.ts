@@ -8,6 +8,7 @@ export type InventoryRow = {
   player_item_id: number | null;
   quantity: number;
   equipped: 0 | 1;
+  material_quality: number;
 };
 
 export type InventoryItemView = {
@@ -24,6 +25,7 @@ export type InventoryItemView = {
 
   value: number | null;
   quantity: number;
+  material_quality: number;
   equipped: number;
   icon: string | null;
   rarity: string | null;
@@ -37,6 +39,10 @@ export type InventoryItemView = {
 };
 
 export const DEFAULT_MAX_STACK_SIZE = 20;
+export type MaterialQuality = 0 | 1 | 2;
+function assertQuality(q: number): asserts q is MaterialQuality {
+  if (!Number.isInteger(q) || q < 0 || q > 2) throw new Error("INVALID_MATERIAL_QUALITY");
+}
 
 function parseRollJson(v: any) {
   if (!v) return [];
@@ -57,6 +63,7 @@ export async function getInventory(pid: number): Promise<InventoryItemView[]> {
       inv.item_id,
       inv.player_item_id,
       inv.quantity,
+      inv.material_quality,
       inv.equipped,
 
       -- static item path
@@ -107,7 +114,7 @@ export async function getInventory(pid: number): Promise<InventoryItemView[]> {
       item_id: r.item_id != null ? Number(r.item_id) : null,
       player_item_id: r.player_item_id != null ? Number(r.player_item_id) : null,
 
-      name: isRolled ? r.base_name : r.static_name,
+      name: isRolled ? r.base_name : (r.static_category === "material" && Number(r.material_quality) !== 1 ? `${Number(r.material_quality) === 0 ? "Blemished" : "Pristine"} ${r.static_name}` : r.static_name),
       category: isRolled ? "equipment" : (r.static_category ?? null),
       item_type: isRolled ? r.base_item_type : (r.static_type ?? null),
       slot: isRolled ? r.base_slot : (r.static_slot ?? null),
@@ -115,6 +122,7 @@ export async function getInventory(pid: number): Promise<InventoryItemView[]> {
 
       value: isRolled ? Number(r.base_sell_value || 0) : (r.static_value != null ? Number(r.static_value) : null),
       quantity: Number(r.quantity || 1),
+      material_quality: Number(r.material_quality ?? 1),
       equipped: Number(r.equipped || 0),
       icon: isRolled ? r.base_icon : r.static_icon,
       rarity: isRolled ? r.rolled_rarity : r.static_rarity,
@@ -176,8 +184,10 @@ export async function addItemWithConn(
   conn: any,
   pid: number,
   itemId: number,
-  qty = 1
+  qty = 1,
+  materialQuality: MaterialQuality = 1
 ): Promise<void> {
+  assertQuality(materialQuality);
   qty = Math.max(1, Math.floor(qty));
 
   const [[item]]: any = await conn.query(
@@ -216,11 +226,12 @@ export async function addItemWithConn(
         AND equipped=0
         AND randid IS NULL
         AND durability IS NULL
+        AND material_quality = ?
         AND quantity < ?
       ORDER BY inventory_id ASC
       FOR UPDATE
       `,
-      [pid, itemId, DEFAULT_MAX_STACK_SIZE]
+      [pid, itemId, materialQuality, DEFAULT_MAX_STACK_SIZE]
     );
 
     for (const stack of stacks) {
@@ -253,11 +264,11 @@ export async function addItemWithConn(
       const [i]: any = await conn.query(
         `
         INSERT INTO inventory
-          (player_id, item_id, player_item_id, quantity, equipped, durability, randid)
+          (player_id, item_id, player_item_id, quantity, equipped, durability, randid, material_quality)
         VALUES
-          (?, ?, NULL, ?, 0, NULL, NULL)
+          (?, ?, NULL, ?, 0, NULL, NULL, ?)
         `,
-        [pid, itemId, stackQty]
+        [pid, itemId, stackQty, materialQuality]
       );
 
       if (!i?.affectedRows) throw new Error("INV_INSERT_FAILED");
@@ -270,9 +281,9 @@ export async function addItemWithConn(
 
   for (let n = 0; n < qty; n++) {
     const [i]: any = await conn.query(
-      `INSERT INTO inventory (player_id, item_id, player_item_id, quantity, equipped, durability, randid)
-       VALUES (?, ?, NULL, 1, 0, NULL, NULL)`,
-      [pid, itemId]
+      `INSERT INTO inventory (player_id, item_id, player_item_id, quantity, equipped, durability, randid, material_quality)
+       VALUES (?, ?, NULL, 1, 0, NULL, NULL, ?)`,
+      [pid, itemId, materialQuality]
     );
     if (!i?.affectedRows) throw new Error("INV_INSERT_FAILED");
   }
@@ -295,7 +306,7 @@ export async function mergeInventoryStacksAtomic(
     await conn.beginTransaction();
     // Lock both rows in a deterministic order to avoid concurrent merge deadlocks.
     const [rows]: any = await conn.query(`
-      SELECT inventory_id, item_id, player_item_id, quantity, equipped, durability, randid
+      SELECT inventory_id, item_id, player_item_id, quantity, equipped, durability, randid, material_quality
       FROM inventory
       WHERE player_id = ? AND inventory_id IN (?, ?)
       ORDER BY inventory_id ASC
@@ -307,6 +318,7 @@ export async function mergeInventoryStacksAtomic(
     const target = rows.find((r: any) => Number(r.inventory_id) === targetId);
     if (!source || !target || source.item_id == null ||
         Number(source.item_id) !== Number(target.item_id) ||
+         Number(source.material_quality) !== Number(target.material_quality) ||
         source.player_item_id != null || target.player_item_id != null ||
         Number(source.equipped) !== 0 || Number(target.equipped) !== 0 ||
         source.durability != null || target.durability != null ||
@@ -396,14 +408,16 @@ export async function addPlayerItemToInventoryWithConn(
 export async function addItemAtomic(
   pid: number,
   itemId: number,
-  qty = 1
+  qty = 1,
+  materialQuality: MaterialQuality = 1
 ): Promise<void> {
+  assertQuality(materialQuality);
   qty = Math.max(1, Math.floor(qty));
 
   const conn = await db.getConnection();
   try {
     await conn.beginTransaction();
-    await addItemWithConn(conn, pid, itemId, qty);
+    await addItemWithConn(conn, pid, itemId, qty, materialQuality);
     await conn.commit();
   } catch (e) {
     try { await conn.rollback(); } catch {}

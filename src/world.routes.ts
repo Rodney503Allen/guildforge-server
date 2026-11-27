@@ -1,8 +1,12 @@
+import { interactWithPuzzleNode } from "./services/puzzleWorldService";
 import path from "path";
+import { discoverTown } from "./services/caravanService";
 import { readFile } from "fs/promises";
 //world.routes.ts
 import express from "express";
+import { escortOnMovement, getActiveEscort } from "./services/escortQuestService";
 import { db } from "./db";
+import { getNearbyWorldTreasureChests, openWorldTreasureChest } from "./services/worldTreasureChestService";
 import { trySpawnEnemy, spawnSpecificWorldEventEnemy } from "./services/spawnService";
 import {
   getWorldEventSpawnAtTile,
@@ -1001,6 +1005,41 @@ async function filterHallowedPumpkinsForPlayer(
   });
 }
 
+// Puzzle-controlled objects are invisible by default until explicitly revealed.
+// Apply this before decorating objects or constructing tile sprites.
+async function filterPuzzleObjectsForPlayer(playerId: number, objects: any[]): Promise<any[]> {
+  if (!Array.isArray(objects) || objects.length === 0) return objects || [];
+  const ids = objects.map((o: any) => Number(o.id)).filter((id: number) => Number.isSafeInteger(id) && id > 0);
+  if (!ids.length) return objects;
+  const [rows]: any = await db.query(`
+    SELECT wo.id,
+      pv.visibility AS player_visibility,
+      EXISTS (
+        SELECT 1 FROM puzzles p
+        JOIN JSON_TABLE(p.config_json, '$.onSuccess.revealObjectIds[*]'
+          COLUMNS (object_id INT PATH '$')) AS jt ON jt.object_id = wo.id
+        WHERE p.is_active = 1
+      ) AS requires_reveal
+    FROM world_objects wo
+    LEFT JOIN player_puzzle_object_visibility pv
+      ON pv.world_object_id = wo.id AND pv.player_id = ?
+    WHERE wo.id IN (?)
+  `, [playerId, ids]);
+  const byId = new Map<number, any>((rows || []).map((r: any) => [Number(r.id), r]));
+  return objects.filter((obj: any) => {
+    const visibility = byId.get(Number(obj.id));
+    if (!visibility) return false;
+    if (visibility.player_visibility === 'hide') return false;
+    return !Number(visibility.requires_reveal) || visibility.player_visibility === 'reveal';
+  });
+}
+
+async function canPlayerSeePuzzleObject(playerId: number, objectId: number): Promise<boolean> {
+  const [[obj]]: any = await db.query('SELECT id FROM world_objects WHERE id=? AND is_active=1 LIMIT 1', [objectId]);
+  if (!obj) return false;
+  return (await filterPuzzleObjectsForPlayer(playerId, [obj])).length === 1;
+}
+
 // =======================
 // WORLD VIEW
 // =======================
@@ -1104,6 +1143,7 @@ router.get("/world", async (req, res) => {
     ORDER BY z_index ASC, id ASC
   `, [minX, maxX, minY, maxY]);
 
+  worldObjects = await filterPuzzleObjectsForPlayer(Number(pid), worldObjects);
   worldObjects = await filterHallowedPumpkinsForPlayer(Number(pid), worldObjects);
   worldObjects = await markActiveQuestWorldObjects(Number(pid), worldObjects);
 
@@ -1116,6 +1156,7 @@ router.get("/world", async (req, res) => {
       AND y BETWEEN ? AND ?
   `, [minX, maxX, minY, maxY]);
 
+  const treasureChests = await getNearbyWorldTreasureChests(Number(pid), Number(player.map_x), Number(player.map_y), 5);
   const resourceNodes = await getResourceNodesInRange(Number(pid), player.map_x, player.map_y, 5);
 
   const huntTargets =
@@ -1364,7 +1405,7 @@ router.get("/town/enter", async (req, res) => {
   }
 
 
-  // ✅ Valid town entry
+  await discoverTown(Number(pid),Number(player.map_x),Number(player.map_y));
   res.redirect("/town");
 });
 
@@ -1848,6 +1889,10 @@ try {
     );
   }
 
+  if (tile.terrain === "town") {
+    await discoverTown(Number(pid),newX,newY,movementConnection);
+  }
+
   /*
    * Moving away revokes Ready on any pending
    * Hunt ready check.
@@ -1941,6 +1986,9 @@ try {
   movementConnection.release();
 }
 
+const escort = await escortOnMovement(Number(pid), Number(player.map_x), Number(player.map_y), newX, newY);
+
+const treasureChests = await getNearbyWorldTreasureChests(Number(pid), newX, newY, 5);
 const spawnedResourceNode =
   await maybeSpawnResourceNodeForPlayer(pid);
 
@@ -2066,7 +2114,7 @@ const regionName = String(tile.region_name || "Unknown Region");
 const zoneLevel = levelMin;
 const controllingGuildId = tile.controlling_guild_id ?? null;
 
-let enemy: any = null;
+let enemy: any = escort?.enemy ?? null;
 
 /*
  * WORLD EVENT ENCOUNTERS
@@ -2086,7 +2134,7 @@ const eventSpawn =
   );
 
 if (
-  eventSpawn &&
+  !enemy && !escort?.ambushActive && eventSpawn &&
   (
     eventSpawn.spawnType === "CREATURE" ||
     eventSpawn.spawnType === "BOSS"
@@ -2110,6 +2158,7 @@ if (
  */
 if (
   !enemy &&
+  !escort?.ambushActive &&
   !(
     eventSpawn &&
     (
@@ -2182,7 +2231,8 @@ if (questProgressChanged) {
   worldObjects = rows;
 }
 
-worldObjects = await filterHallowedPumpkinsForPlayer(Number(pid), worldObjects);
+worldObjects = await filterPuzzleObjectsForPlayer(Number(pid), worldObjects);
+  worldObjects = await filterHallowedPumpkinsForPlayer(Number(pid), worldObjects);
 worldObjects = await markActiveQuestWorldObjects(Number(pid), worldObjects);
 
   // The browser already owns the previous 11x11 tile buffer. After a
@@ -2302,6 +2352,8 @@ const nearbyHuntClues =
     regionChanged,
     zoneLevel,
     spawnedResourceNode,
+    escort,
+    treasureChests,
     flavor: terrainFlavor(tile.terrain),
 
     questProgress: {
@@ -2330,7 +2382,9 @@ world: {
   huntClues: nearbyHuntClues,
   huntTargets,
   worldEventInteractSpawns,
-  worldEventMapSpawns
+  worldEventMapSpawns,
+  treasureChests,
+  escort
 },
 
     // Bundled — replaces separate /api/world/nearby-objects fetch
@@ -2338,7 +2392,8 @@ nearbyObjects: [
   ...nearbyObjects,
   ...nearbyHuntClues,
   ...huntTargets,
-  ...worldEventInteractSpawns
+  ...worldEventInteractSpawns,
+  ...treasureChests
 ],
 
     // Bundled — replaces separate /world/current-region fetch
@@ -2438,7 +2493,8 @@ router.get("/api/world/nearby-objects", async (req, res) => {
         ]
       );
 
-    rows = await filterHallowedPumpkinsForPlayer(Number(pid), rows || []);
+    rows = await filterPuzzleObjectsForPlayer(Number(pid), rows || []);
+    rows = await filterHallowedPumpkinsForPlayer(Number(pid), rows);
 
 
     const objects =
@@ -2660,6 +2716,8 @@ router.get("/api/world/nearby-objects", async (req, res) => {
       );
 
 
+    const treasureChests = await getNearbyWorldTreasureChests(Number(pid), px, py, 5);
+
     /* =========================================
        RESPONSE
     ========================================= */
@@ -2676,7 +2734,8 @@ router.get("/api/world/nearby-objects", async (req, res) => {
       ...objects,
       ...huntClues,
       ...huntTargets,
-      ...worldEventInteractSpawns
+      ...worldEventInteractSpawns,
+      ...treasureChests
     ]
     });
 
@@ -2806,6 +2865,7 @@ router.get("/world/partial", async (req, res) => {
     );
 
 
+  worldObjects = await filterPuzzleObjectsForPlayer(Number(pid), worldObjects);
   worldObjects = await filterHallowedPumpkinsForPlayer(Number(pid), worldObjects);
   worldObjects = await markActiveQuestWorldObjects(Number(pid), worldObjects);
 
@@ -3023,7 +3083,9 @@ const worldEventMapSpawns =
     huntClues,
     huntTargets,
     worldEventInteractSpawns,
-    worldEventMapSpawns
+    worldEventMapSpawns,
+    treasureChests: await getNearbyWorldTreasureChests(Number(pid), px, py, 5),
+    escort: await getActiveEscort(Number(pid))
   });
 });
 
@@ -3678,6 +3740,9 @@ router.post("/api/world/destroy/:objectId", async (req, res) => {
       [pid, objectId]
     );
     if (!row) return res.status(404).json({ error: "world_object_not_found" });
+    if (!(await canPlayerSeePuzzleObject(pid, objectId))) {
+      return res.status(404).json({ error: "world_object_not_found" });
+    }
     let params: any = row.params_json || {};
     if (typeof params === "string") { try { params = JSON.parse(params); } catch { params = {}; } }
     if (String(params?.seasonal_key || "") !== HALLOWED_PUMPKIN_KEY || params?.destroyable !== true) {
@@ -3736,6 +3801,32 @@ router.post("/api/world/interact/:objectId", async (req, res) => {
       return res.status(400).json({ error: "invalid_object_id" });
     }
 
+    if (!Number.isSafeInteger(objectId) || objectId <= 0) return res.status(400).json({ error: "invalid_object_id" });
+    if (!(await canPlayerSeePuzzleObject(Number(pid), objectId))) {
+      return res.status(404).json({ error: "world_object_not_found" });
+    }
+    const [[obj]]: any = await db.query(`SELECT wo.name, wo.lore_title, wo.lore_text, wo.x, wo.y, wo.interaction_radius, pl.map_x, pl.map_y FROM world_objects wo JOIN players pl ON pl.id=? WHERE wo.id=? AND wo.is_active=1`, [pid, objectId]);
+    if (!obj) return res.status(404).json({ error: "world_object_not_found" });
+    if (Math.abs(Number(obj.x)-Number(obj.map_x)) + Math.abs(Number(obj.y)-Number(obj.map_y)) > Math.max(0, Number(obj.interaction_radius)||1)) return res.status(400).json({ error: "too_far_away" });
+    const action = req.body?.action === "puzzle";
+    console.log("[Puzzle Debug] Request:", {
+    playerId: Number(pid),
+    objectId,
+    action
+});
+
+const node = await interactWithPuzzleNode(
+    Number(pid),
+    objectId,
+    !action
+);
+
+console.log("[Puzzle Debug] Result:", node);
+    if (node) {
+      invalidateActiveQuestWorldTargetCache(Number(pid));
+      return res.json({ ...node, lore: node.puzzleFeedback ? { title: node.puzzleFeedback.title, text: node.puzzleFeedback.text } : { title: obj.lore_title || obj.name, text: obj.lore_text || "An ancient mechanism awaits." } });
+    }
+    if (action) return res.status(409).json({ error: "puzzle_unavailable" });
     const out = await applyInteractProgress(pid, objectId);
     invalidateActiveQuestWorldTargetCache(Number(pid));
     return res.json(out);
@@ -3751,6 +3842,22 @@ router.post("/api/world/interact/:objectId", async (req, res) => {
   }
 });
 
+
+router.post("/api/world/treasure-chest/:chestId/open", async (req, res) => {
+  try {
+    const pid = Number((req.session as any)?.playerId);
+    if (!pid) return res.status(401).json({ error: "not_logged_in" });
+    const chestId = Number(req.params.chestId);
+    const generation = Number(req.body?.generation);
+    if (!Number.isSafeInteger(chestId) || chestId <= 0 || !Number.isSafeInteger(generation) || generation <= 0)
+      return res.status(400).json({ error: "invalid_chest" });
+    const result = await openWorldTreasureChest(pid, chestId, generation);
+    return res.status(result.status).json(result);
+  } catch (err) {
+    console.error("Treasure chest open failed", err);
+    return res.status(500).json({ error: "server_error" });
+  }
+});
 
 export default router;
 

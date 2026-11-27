@@ -1,3 +1,4 @@
+import { KRYTHAX, krythaxState, startKrythax, phaseDamage, isBurrowed } from "./krythaxPhases";
 //huntCombatSessionService.ts
 import { db } from "../db";
 import { getFinalPlayerStats } from "./playerService";
@@ -182,6 +183,8 @@ export type HuntCombatSession = {
   enemy: HuntCombatEnemy;
 
   mechanics: EnemyMechanicRuntime;
+  mechanicEffects?: Map<number, { frostUntil: number; frostStacks: number; bleeds: { next: number; ticks: number; damage: number }[] }>;
+  mechanicEnrage?: { damage: number; speed: number };
 
   log: string[];
 
@@ -728,6 +731,7 @@ async function processPlayerAutoAttacks(session: HuntCombatSession) {
 
   const now = Date.now();
 
+  if (isBurrowed(session.enemy)) return;
   for (const player of session.players.values()) {
     if (player.hp <= 0) {
       continue;
@@ -766,8 +770,8 @@ async function processPlayerAutoAttacks(session: HuntCombatSession) {
         : Math.max(
             0,
             Math.floor(
-              Number(result.damage ?? 0) *
-              deathWishMultiplier
+              phaseDamage(session.enemy, Number(result.damage ?? 0) *
+              deathWishMultiplier)
             )
           );
 
@@ -967,10 +971,16 @@ function advancePlayerATBs(
   session: HuntCombatSession,
   now: number
 ) {
-  advancePartyCombatPlayerATBs(
-    session,
-    now
-  );
+  const before = new Map(Array.from(session.players.values(), p => [p.playerId, p.gauge]));
+  advancePartyCombatPlayerATBs(session, now);
+  for (const p of session.players.values()) {
+    const effect = session.mechanicEffects?.get(p.playerId);
+    const old = before.get(p.playerId) ?? p.gauge;
+    if (effect && effect.frostStacks >= 2 && effect.frostUntil > now && p.gauge > old) {
+      p.gauge = old + (p.gauge - old) * 0.5;
+      p.ready = p.gauge >= 100;
+    }
+  }
 }
 
 function removeExpiredHuntDebuffs(
@@ -1140,6 +1150,9 @@ async function advanceHuntCombatSessionUnlocked(
 
   const now =
     Date.now();
+
+  await advanceKrythaxPhase(session, now);
+  if (session.state !== "active") return session;
 
   const hotTicks =
     await processDuePlayerHots(
@@ -1374,6 +1387,8 @@ async function advanceHuntCombatSessionUnlocked(
     now
   );
 
+  await processEnemyMechanicBleeds(session, now);
+  if (session.state !== "active") return session;
   await processHuntDots(
     session,
     now
@@ -1403,10 +1418,7 @@ async function advanceHuntCombatSessionUnlocked(
     return session;
   }
 
-  await processHuntEnemyTurn(
-    session,
-    now
-  );
+  if (!isBurrowed(session.enemy)) await processHuntEnemyTurn(session, now);
 
   session.updatedAt =
     now;
@@ -1451,6 +1463,7 @@ export function buildHuntCombatSnapshot(
       session.state,
 
     enemy: {
+      phase: krythaxState(session.enemy) ? { ...krythaxState(session.enemy), remainingMs: Math.max(0, krythaxState(session.enemy)!.endsAt - now) } : null,
       name:
         session.enemy.name,
 
@@ -1649,6 +1662,7 @@ function advanceEnemyATB(
   session: HuntCombatSession,
   now: number
 ) {
+  const oldGauge = session.enemy.gauge;
   advancePartyCombatEnemyATB(
     session,
     now,
@@ -1665,6 +1679,10 @@ function advanceEnemyATB(
         ),
     }
   );
+  if (session.mechanicEnrage && session.enemy.gauge > oldGauge) {
+    session.enemy.gauge = Math.min(100, oldGauge + (session.enemy.gauge - oldGauge) * session.mechanicEnrage.speed);
+    session.enemy.ready = session.enemy.gauge >= 100;
+  }
 }
 
 function getLivingHuntPlayers(
@@ -1870,6 +1888,9 @@ function createHuntEnemyMechanicAdapter(
      * though the boss's ATB was consumed when
      * the cast began.
      */
+    enrageEnemy: async (damage, speed) => {
+      session.mechanicEnrage = { damage, speed };
+    },
     attackPlayer: async (
       playerId,
       options
@@ -1885,6 +1906,7 @@ function createHuntEnemyMechanicAdapter(
 
           abilityName:
             options.abilityName,
+          statusEffect: options.statusEffect,
 
           consumeTurn:
             false,
@@ -2150,6 +2172,7 @@ export async function interruptHuntEnemyMechanic(
         result.interrupted &&
         result.cast
       ) {
+        if (result.cast.mechanicKey === "hrothgar_skullcrusher") session.mechanics.cooldowns[result.cast.mechanicKey] = Date.now() + 18000;
         session.enemy.gauge =
           0;
 
@@ -2174,6 +2197,7 @@ export async function interruptHuntEnemyMechanic(
 }
 
 type HuntEnemyAttackOptions = {
+  statusEffect?: "bleed" | "frost";
   targetPlayerId?: number;
   damageMultiplier?: number;
   abilityName?: string;
@@ -2270,7 +2294,7 @@ async function processEnemyAttack(
       target,
       {
         damageMultiplier:
-          options.damageMultiplier,
+          (options.damageMultiplier ?? 1) * (session.mechanicEnrage?.damage ?? 1) * (krythaxState(enemy) ? (1 + krythaxState(enemy)!.fury * (options.abilityName === "Subterranean Tremor" ? KRYTHAX.furyTremor : KRYTHAX.furyAttack)) * (krythaxState(enemy)!.phase === "exposed" && options.abilityName !== "Shattering Emergence" ? KRYTHAX.exposedAttack : 1) : 1),
       }
     );
 
@@ -2459,7 +2483,7 @@ async function processEnemyAttack(
           const reflected =
             Math.min(
               enemy.hp,
-              redirectedThorns
+              phaseDamage(enemy, redirectedThorns)
             );
 
           enemy.hp =
@@ -2605,7 +2629,7 @@ async function processEnemyAttack(
       const reflected =
         Math.min(
           enemy.hp,
-          voidFeedbackDamage
+          phaseDamage(enemy, voidFeedbackDamage)
         );
 
       enemy.hp =
@@ -2646,7 +2670,7 @@ async function processEnemyAttack(
       const reflected =
         Math.min(
           enemy.hp,
-          thornsDamage
+          phaseDamage(enemy, thornsDamage)
         );
 
       enemy.hp =
@@ -2946,6 +2970,21 @@ async function processEnemyAttack(
       }
     }
 
+    if (target.hp > 0 && options.statusEffect && (damage > 0 || options.statusEffect === "frost")) {
+      const now = Date.now();
+      const effects = session.mechanicEffects ??= new Map();
+      const effect = effects.get(target.playerId) ?? { frostUntil: 0, frostStacks: 0, bleeds: [] };
+      if (options.statusEffect === "frost") {
+        effect.frostStacks = effect.frostUntil > now ? Math.min(2, effect.frostStacks + 1) : 1;
+        effect.frostUntil = now + (effect.frostStacks === 2 ? 10000 : 35000);
+        session.log.push(`❄ ${target.name}: ${effect.frostStacks === 2 ? "Deep Freeze" : "Chilled (1/2)"}!`);
+      } else {
+        if (effect.bleeds.length >= 3) effect.bleeds.shift();
+        effect.bleeds.push({ next: now + 3000, ticks: 3, damage: Math.max(1, Math.round(damage / 3)) });
+        session.log.push(`🩸 ${target.name} is bleeding (${effect.bleeds.length} stacks)!`);
+      }
+      effects.set(target.playerId, effect);
+    }
     if (
       target.hp <=
       0
@@ -3616,4 +3655,57 @@ async function completeHuntVictory(
   } finally {
     connection.release();
   }
+}
+
+async function advanceKrythaxPhase(session: HuntCombatSession, now: number) {
+  if (session.enemy.name !== "Krythax, the Frozen Maw") return;
+  const s = krythaxState(session.enemy) ?? startKrythax(session.enemy, session.createdAt);
+  const pulse = async (abilityName: string, damageMultiplier: number) => {
+    for (const player of getLivingHuntPlayers(session)) {
+      if (session.state !== "active") break;
+      await processEnemyAttack(session, {targetPlayerId: player.playerId, abilityName, damageMultiplier, consumeTurn:false, requireReady:false});
+    }
+  };
+  if (s.phase === "armored" && now >= s.endsAt) {
+    s.phase = "burrowed"; s.endsAt = now + KRYTHAX.burrowedMs; s.nextTremor = now + KRYTHAX.tremorMs;
+    session.mechanics.activeCast = null;
+    session.enemy.gauge = 0; session.enemy.ready = false;
+    session.log.push("Krythax burrows beneath the ice!");
+  }
+  if (s.phase === "burrowed") {
+    if (now >= s.nextTremor && s.nextTremor <= s.endsAt) {
+      s.nextTremor += KRYTHAX.tremorMs;
+      await pulse("Subterranean Tremor", KRYTHAX.tremorDamage);
+    }
+    if (now >= s.endsAt && session.state === "active") {
+      s.phase = "exposed"; s.endsAt = now + KRYTHAX.exposedMs;
+      session.log.push("Shattering Emergence! Krythax is exposed!");
+      await pulse("Shattering Emergence", KRYTHAX.emergenceDamage);
+      session.enemy.gauge = 0; session.enemy.ready = false;
+    }
+  } else if (s.phase === "exposed" && now >= s.endsAt) {
+    s.phase = "armored"; s.endsAt = now + KRYTHAX.armoredMs; s.fury++;
+    session.log.push(`Glacial Carapace regenerates. Frozen Fury: ${s.fury} stacks.`);
+  }
+}
+
+async function processEnemyMechanicBleeds(session: HuntCombatSession, now: number) {
+  for (const [id, effect] of session.mechanicEffects ?? []) {
+    const player = session.players.get(id);
+    if (!player || player.hp <= 0) { session.mechanicEffects?.delete(id); continue; }
+    for (const bleed of effect.bleeds) {
+      while (bleed.ticks > 0 && bleed.next <= now && player.hp > 0) {
+        bleed.ticks--; bleed.next += 3000;
+        const mitigation = await mitigateIncomingPlayerDamage(id, player.hp, bleed.damage, player.maxHp);
+        const damage = Math.max(0, Math.min(player.hp, mitigation.finalDamage));
+        player.hp -= damage;
+        await db.query("UPDATE players SET hpoints = ? WHERE id = ?", [player.hp, id]);
+        publishHuntPlayerVitals(player);
+        session.log.push(`🩸 ${player.name} takes ${damage} Bleed damage.`);
+        if (player.hp <= 0) { player.gauge = 0; player.ready = false; session.log.push(`💀 ${player.name} has fallen!`); refreshCombatThreatTarget(session.enemy, session.players.values()); }
+      }
+    }
+    effect.bleeds = effect.bleeds.filter(b => b.ticks > 0);
+  }
+  if (isPartyCombatPartyDefeated(session.players.values())) await completeHuntPartyDefeat(session);
 }

@@ -159,7 +159,7 @@ window.GFProfessionsModalReady = loadGuildforgeScriptOnce(
 // Supported themes:
 //   "halloween"
 //   null
-const GUILDFORGE_HOLIDAY_THEME = "halloween";
+const GUILDFORGE_HOLIDAY_THEME = null;
 
 function initializeGuildforgeHolidayTheme() {
   const theme = String(

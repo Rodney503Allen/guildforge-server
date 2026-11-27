@@ -1,5 +1,6 @@
 // src/town.routes.ts
 import express from "express";
+import { discoverTown } from "./services/caravanService";
 import { db } from "./db";
 import { getAvailableRumorQuests } from "./services/tavernService";
 import { getActiveHavenReports } from "./services/havenReportService";
@@ -231,6 +232,8 @@ const tutorialRoute =
 
   if (!town) return res.redirect("/world");
 
+  await discoverTown(Number(pid),Number(player.map_x),Number(player.map_y));
+
   const [servicesRaw]: any = await db.query(`
     SELECT *
     FROM location_services
@@ -261,6 +264,10 @@ const tutorialRoute =
     });
   }
 
+  if (!services.some((s:any)=>String(s.route||"").toLowerCase()==="/travel")) {
+    services.push({name:"Caravan Master",route:"/travel",icon:"🐎",display_order:80});
+  }
+
   const townName = escapeHtml(town.name || "Unknown Haven");
   const townDescription = escapeHtml(
     town.description ||
@@ -271,6 +278,7 @@ const tutorialRoute =
     "port haven": "/images/backgrounds/porthaven.webp",
     "val anash": "/images/backgrounds/valanash.webp",
     "stonehelm hold": "/images/backgrounds/stonehelmhold.webp",
+    "winterrest": "/images/backgrounds/winterrest.webp",
   };
 
   const havenBackground =
@@ -293,6 +301,8 @@ const tutorialRoute =
   <link rel="stylesheet" href="/town.css">
   <link rel="stylesheet" href="/tutorial.css?v=7">
   <script defer src="/town.js"></script>
+  <link rel="stylesheet" href="/caravan.css">
+  <script defer src="/caravan.js"></script>
   <script defer src="/tutorial.js?v=8"></script>
 </head>
 

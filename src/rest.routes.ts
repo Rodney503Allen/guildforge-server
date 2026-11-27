@@ -8,6 +8,8 @@ import {
   useRestConsumable,
 } from "./services/consumableService";
 
+import { getSurvivalInventory, craftSurvivalItem, consumeCampfireKit, consumeCampfireLog } from "./services/survivalService";
+
 const router = express.Router();
 
 const CAMPFIRE_DURATION = 5 * 60 * 1000;
@@ -72,65 +74,34 @@ function formatEffect(effect: any) {
 
 function renderConsumables(consumables: any[], disabled: boolean) {
   if (!consumables.length) {
-    return `
-      <div class="rest-empty-state">
-        <div class="rest-empty-icon">🧪</div>
-        <div>
-          <strong>No usable consumables</strong>
-          <p>Craft or acquire potions, tonics, draughts, elixirs, flasks, and oils to use them while resting.</p>
-        </div>
-      </div>
-    `;
+    return `<div class="rest-empty-state"><div class="rest-empty-icon">🧪</div><div><strong>No usable consumables</strong><p>Potions in your inventory will appear here.</p></div></div>`;
   }
 
-  return consumables
-    .map((item) => {
-      const effectLines = item.effects?.length
-        ? item.effects.map((effect: any) => formatEffect(effect))
-        : ["Restores resources immediately"];
-
-      const family = titleCase(item.family || "consumable");
-
-      return `
-        <article class="consumable-row" data-rest-item-id="${Number(item.itemId)}">
-          <div class="consumable-icon">
-            ${
-              item.icon
-                ? `<img src="${escapeHtml(item.icon)}" alt="${escapeHtml(item.name)}">`
-                : `<span>🧪</span>`
-            }
-          </div>
-
-          <div class="consumable-info">
-            <div class="consumable-title-row">
-              <h3>${escapeHtml(item.name)}</h3>
-              <span class="consumable-type">${escapeHtml(family)}</span>
-            </div>
-
-            <p>${escapeHtml(item.description || "An alchemical preparation.")}</p>
-
-            <div class="consumable-effects">
-              ${effectLines
-                .map((line: string) => `<span>${escapeHtml(line)}</span>`)
-                .join("")}
-            </div>
-          </div>
-
-          <div class="consumable-actions">
-            <span class="consumable-qty">x${Number(item.quantity)}</span>
-            <button
-              class="rest-btn primary"
-              type="button"
-              onclick="useRestConsumable(${Number(item.itemId)}, this)"
-              ${disabled ? "disabled" : ""}
-            >
-              Use
-            </button>
-          </div>
-        </article>
-      `;
-    })
-    .join("");
+  return consumables.map((item) => {
+    const itemId = Number(item.itemId);
+    if (!Number.isSafeInteger(itemId) || itemId <= 0) return "";
+    const effectLines = item.effects?.length
+      ? item.effects.map((effect: any) => formatEffect(effect))
+      : ["Consumable effect"];
+    const family = titleCase(item.family || "consumable");
+    const quantity = Math.max(0, Number(item.quantity) || 0);
+    return `
+      <button type="button" class="rest-consumable-slot" data-rest-item-id="${itemId}"
+        aria-label="${escapeHtml(item.name)}. ${escapeHtml(effectLines.join('; '))}. ${quantity} remaining. Right click to use."
+        ${disabled || quantity === 0 ? "disabled" : ""}>
+        <span class="rest-consumable-art">${item.icon
+          ? `<img src="${escapeHtml(item.icon)}" alt="" loading="lazy">`
+          : `<span aria-hidden="true">🧪</span>`}</span>
+        <span class="rest-consumable-count">${quantity}</span>
+        <span class="rest-consumable-tooltip" role="tooltip">
+          <strong>${escapeHtml(item.name)}</strong>
+          <span class="rest-consumable-family">${escapeHtml(family)}</span>
+          ${item.description ? `<span>${escapeHtml(item.description)}</span>` : ""}
+          ${effectLines.map((line: string) => `<span class="rest-consumable-effect">${escapeHtml(line)}</span>`).join("")}
+          <em>Right-click to use · Owned: ${quantity}</em>
+        </span>
+      </button>`;
+  }).join("");
 }
 
 function renderActiveEffects(buffs: any[]) {
@@ -161,6 +132,23 @@ function renderActiveEffects(buffs: any[]) {
       `;
     })
     .join("");
+}
+
+// World campfires are shared by every player on the exact tile.
+async function findTileCampfire(x: number, y: number, executor: any = db) {
+  const [[fire]]: any = await executor.query(
+    `SELECT id, owner_player_id, expires_at FROM world_campfires
+     WHERE map_x=? AND map_y=? AND expires_at > ? LIMIT 1`,
+    [x, y, Date.now()]
+  );
+  return fire || null;
+}
+
+async function findPlayerCampfire(playerId: number) {
+  const [[player]]: any = await db.query(
+    `SELECT map_x, map_y FROM players WHERE id=? LIMIT 1`, [playerId]
+  );
+  return player ? findTileCampfire(Number(player.map_x), Number(player.map_y)) : null;
 }
 
 async function hasActiveCreature(playerId: number) {
@@ -198,7 +186,7 @@ async function applyRestTicks(playerId: number) {
   const stats = await getFinalPlayerStats(playerId);
   if (!stats) return camp;
 
-  const hasCampfire = Number(camp.campfire_expires_at || 0) > now;
+  const hasCampfire = Boolean(await findPlayerCampfire(playerId));
   const restorePercent = hasCampfire ? CAMPFIRE_REST_PERCENT : BASE_REST_PERCENT;
 
   const ticks = Math.floor((now - Number(camp.last_tick_at)) / REST_TICK_MS);
@@ -258,11 +246,13 @@ async function renderRestContent(pid: number, isModal = false) {
 
   const consumables = await getRestConsumables(pid);
   const activeConsumableBuffs = await getActiveConsumableBuffs(pid);
+  const survival = await getSurvivalInventory(pid);
 
   const now = Date.now();
-  const hasCampfire = camp && Number(camp.campfire_expires_at || 0) > now;
-  const campfireSeconds = hasCampfire
-    ? Math.max(0, Math.ceil((Number(camp.campfire_expires_at) - now) / 1000))
+  const tileFire = await findPlayerCampfire(pid);
+  const hasCampfire = Boolean(tileFire);
+  const campfireSeconds = tileFire
+    ? Math.max(0, Math.ceil((Number(tileFire.expires_at) - now) / 1000))
     : 0;
 
   const isDead = Number(player.hpoints) <= 0;
@@ -274,7 +264,7 @@ async function renderRestContent(pid: number, isModal = false) {
         <div>
           <div class="rest-kicker">Wilderness Camp</div>
           <h1>Rest & Camp</h1>
-          <p>Light a fire, recover your strength, and prepare for the road ahead.</p>
+          <p>Resting restores 5% Health and Spirit every 10 seconds, or 10% beside a campfire. Fires are shared with fellow adventurers.</p>
         </div>
 
         ${
@@ -304,7 +294,7 @@ async function renderRestContent(pid: number, isModal = false) {
           <div class="rest-card">
             <div>
               <h2>Campfire</h2>
-              <p>Double your recovery rate while resting in the wilderness.</p>
+              <p>Double your recovery rate while resting in the wilderness. Placing a fire requires 1 Campfire Kit; refreshing any fire on this tile requires 1 Log. Fires are shared and remain after you leave. Kits: ${survival.kits} · Logs: ${survival.logs}.</p>
               ${
                 inCombat
                   ? `<span class="warn">You cannot start a fire in combat.</span>`
@@ -319,30 +309,11 @@ async function renderRestContent(pid: number, isModal = false) {
             <button
               class="rest-btn primary"
               onclick="startCampfire(event)"
+              ${hasCampfire ? (survival.logs < 1 ? 'disabled title="Requires a Log to refresh"' : "") : (survival.kits < 1 ? 'disabled title="Requires a Campfire Kit"' : "")}
               ${inCombat || isDead ? "disabled" : ""}
             >
               ${hasCampfire ? "Refresh Fire" : "Start Fire"}
             </button>
-          </div>
-
-          <div class="rest-card">
-            <div>
-              <h2>Resting</h2>
-              <p>
-                Resting begins automatically when you open this page.
-                Without a campfire, you recover 5% Health and Spirit every 10 seconds.
-                With a campfire, you recover 10% every 10 seconds.
-              </p>
-              ${
-                isDead
-                  ? `<span class="warn">You cannot rest while dead.</span>`
-                  : inCombat
-                    ? `<span class="warn">You cannot rest in combat.</span>`
-                    : hasCampfire
-                      ? `<span class="good-text">Enhanced rest active: 10% every 10 seconds.</span>`
-                      : `<span class="good-text">Base rest active: 5% every 10 seconds.</span>`
-              }
-            </div>
           </div>
 
           <div class="rest-card consumables-card">
@@ -360,7 +331,7 @@ async function renderRestContent(pid: number, isModal = false) {
                 : ""
             }
 
-            <div class="consumable-list">
+            <div class="consumable-list" aria-label="Rest consumables">
               ${renderConsumables(consumables, consumablesDisabled)}
             </div>
           </div>
@@ -387,13 +358,23 @@ async function renderRestContent(pid: number, isModal = false) {
               <span>Coming Soon</span>
             </div>
 
-            <div class="activity-card locked">
+            <div class="activity-card survival-craft-toggle" role="button" tabindex="0" onclick="toggleSurvivalCraft()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleSurvivalCraft()}" >
               <div class="activity-icon">🛠️</div>
               <h3>Craft</h3>
               <p>Create basic survival tools and supplies.</p>
-              <span>Coming Soon</span>
+              <span>Open Survival Crafting</span>
             </div>
           </div>
+          <div class="survival-modal" id="survivalCrafting" role="dialog" aria-modal="true" aria-label="Survival Crafting" hidden>
+             <div class="survival-modal-backdrop" onclick="toggleSurvivalCraft(false)"></div>
+             <section class="survival-modal-panel">
+            <div class="survival-head"><div><h2>Survival Crafting</h2><span>Logs: ${survival.logs} · Kindling: ${survival.kindling} · Kits: ${survival.kits}</span></div><button type="button" class="rest-btn ghost" onclick="toggleSurvivalCraft(false)" aria-label="Close Survival Crafting">✕</button></div>
+            <div class="survival-recipes">
+              <div class="survival-recipe"><div><strong>🔥 Kindling</strong><small>Requires 1 Log (any tree)</small></div><button class="rest-btn primary" onclick="craftSurvival('kindling',this)" ${consumablesDisabled || survival.logs < 1 ? "disabled" : ""}>Craft</button><div class="survival-craft-progress" hidden><div class="survival-craft-progress-track"><div class="survival-craft-progress-fill"></div></div><small class="survival-craft-progress-label">Crafting… 3s</small></div></div>
+              <div class="survival-recipe"><div><strong>🏕️ Campfire Kit</strong><small>Requires 1 Log (any tree) + 1 Kindling</small></div><button class="rest-btn primary" onclick="craftSurvival('campfire_kit',this)" ${consumablesDisabled || survival.logs < 1 || survival.kindling < 1 ? "disabled" : ""}>Craft</button><div class="survival-craft-progress" hidden><div class="survival-craft-progress-track"><div class="survival-craft-progress-fill"></div></div><small class="survival-craft-progress-label">Crafting… 3s</small></div></div>
+            </div>
+             </section>
+           </div>
         </section>
       </div>
     </section>
@@ -422,36 +403,6 @@ router.get("/", requireLogin, async (req, res) => {
   <main class="rest-wrap">
     ${content}
   </main>
-
-  <script>
-    window.useRestConsumable = async function(itemId, button) {
-      if (button) button.disabled = true;
-
-      try {
-        const response = await fetch('/rest/use-consumable', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ itemId })
-        });
-
-        const data = await response.json();
-        if (!response.ok || !data.success) {
-          throw new Error(data.error || 'Could not use consumable.');
-        }
-
-        if (window.showToast) {
-          window.showToast(data.message || 'Consumable used.');
-        }
-
-        window.location.reload();
-      } catch (error) {
-        if (button) button.disabled = false;
-        const message = error && error.message ? error.message : 'Could not use consumable.';
-        if (window.showToast) window.showToast(message, 'error');
-        else alert(message);
-      }
-    };
-  </script>
 </body>
 </html>
   `);
@@ -470,37 +421,6 @@ router.get("/modal", requireLogin, async (req, res) => {
         ${content}
       </div>
     </div>
-
-    <script>
-      window.useRestConsumable = async function(itemId, button) {
-        if (button) button.disabled = true;
-
-        try {
-          const response = await fetch('/rest/use-consumable', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ itemId })
-          });
-
-          const data = await response.json();
-          if (!response.ok || !data.success) {
-            throw new Error(data.error || 'Could not use consumable.');
-          }
-
-          if (window.showToast) {
-            window.showToast(data.message || 'Consumable used.');
-          }
-
-          if (typeof closeRestModal === 'function') closeRestModal();
-          if (typeof openRest === 'function') await openRest();
-        } catch (error) {
-          if (button) button.disabled = false;
-          const message = error && error.message ? error.message : 'Could not use consumable.';
-          if (window.showToast) window.showToast(message, 'error');
-          else alert(message);
-        }
-      };
-    </script>
   `);
 });
 
@@ -509,6 +429,10 @@ router.post("/use-consumable", requireLogin, async (req, res) => {
   const itemId = Number(req.body?.itemId);
 
   try {
+    if (!Number.isSafeInteger(itemId) || itemId <= 0) throw new Error("INVALID_ITEM");
+    if (await hasActiveCreature(pid)) throw new Error("CANNOT_USE_IN_COMBAT");
+    const [[restPlayer]]: any = await db.query(`SELECT hpoints FROM players WHERE id=? LIMIT 1`, [pid]);
+    if (!restPlayer || Number(restPlayer.hpoints) <= 0) throw new Error("CANNOT_USE_WHILE_DEAD");
     const result = await useRestConsumable(pid, itemId);
 
     const parts: string[] = [];
@@ -555,35 +479,81 @@ router.get("/tick", requireLogin, async (req, res) => {
   });
 });
 
+router.post("/craft-survival", requireLogin, async (req, res) => {
+  const pid=Number((req.session as any).playerId);
+  try { const result=await craftSurvivalItem(pid,String(req.body?.recipe || "")); return res.json({success:true,message:`Crafted ${result.name}.`}); }
+  catch(error:any) {return res.status(400).json({success:false,error:error?.message || "Craft failed."});}
+});
+
+// The world renderer polls this compact endpoint so new and expired fires
+// appear/disappear without forcing a full 11x11 world refresh.
+router.get("/world-campfires", requireLogin, async (req, res) => {
+  const pid = Number((req.session as any).playerId);
+  try {
+    const [[player]]: any = await db.query(
+      `SELECT map_x, map_y FROM players WHERE id=? LIMIT 1`, [pid]
+    );
+    if (!player) return res.status(404).json({ success: false });
+    const x = Number(player.map_x), y = Number(player.map_y);
+    await db.query(`DELETE FROM world_campfires WHERE expires_at <= ?`, [Date.now()]);
+    const [fires]: any = await db.query(
+      `SELECT id, map_x AS x, map_y AS y, expires_at AS expiresAt
+       FROM world_campfires WHERE map_x BETWEEN ? AND ?
+       AND map_y BETWEEN ? AND ? AND expires_at > ?`,
+      [x - 5, x + 5, y - 5, y + 5, Date.now()]
+    );
+    res.json({ success: true, fires });
+  } catch (error) {
+    console.error("World campfire query failed", error);
+    res.status(500).json({ success: false });
+  }
+});
+
 router.post("/start-fire", requireLogin, async (req, res) => {
   const pid = Number((req.session as any).playerId);
-
-  if (await hasActiveCreature(pid)) return res.redirect("/rest");
-
-  const [[player]]: any = await db.query(
-    `SELECT hpoints FROM players WHERE id=? LIMIT 1`,
-    [pid]
-  );
-
-  if (!player || Number(player.hpoints) <= 0) return res.redirect("/rest");
-
-  await ensureRestSession(pid);
-  await applyRestTicks(pid);
-
-  const now = Date.now();
-  const expires = now + CAMPFIRE_DURATION;
-
-  await db.query(
-    `
-    UPDATE player_rest
-    SET campfire_expires_at=?,
-        state='resting'
-    WHERE player_id=?
-    `,
-    [expires, pid]
-  );
-
-  res.json({ success: true });
+  const conn: any = await db.getConnection();
+  try {
+    await conn.beginTransaction();
+    const [[player]]: any = await conn.query(
+      `SELECT map_x, map_y, hpoints FROM players WHERE id=? FOR UPDATE`, [pid]
+    );
+    if (!player || Number(player.hpoints) <= 0) throw new Error("You cannot start a fire while dead.");
+    const [enemies]: any = await conn.query(
+      `SELECT id FROM player_creatures WHERE player_id=? LIMIT 1`, [pid]
+    );
+    if (enemies.length) throw new Error("You cannot start a fire during combat.");
+    const x = Number(player.map_x), y = Number(player.map_y), now = Date.now();
+    const [[tile]]: any = await conn.query(
+      `SELECT terrain FROM world_map WHERE x=? AND y=? LIMIT 1`, [x, y]
+    );
+    if (!tile || ["water", "void", "town", "dungeon"].includes(String(tile.terrain).toLowerCase())) {
+      throw new Error("You cannot place a campfire on this tile.");
+    }
+    // Remove expired records first; the UNIQUE tile key guarantees at most
+    // one fire, even if different players place simultaneously.
+    await conn.query(`DELETE FROM world_campfires WHERE map_x=? AND map_y=? AND expires_at <= ?`, [x, y, now]);
+    const [[fire]]: any = await conn.query(
+      `SELECT id, expires_at FROM world_campfires WHERE map_x=? AND map_y=? FOR UPDATE`, [x, y]
+    );
+    if (fire && Number(fire.expires_at) > now) {
+      await consumeCampfireLog(conn, pid);
+      await conn.query(`UPDATE world_campfires SET expires_at=? WHERE id=?`, [now + CAMPFIRE_DURATION, fire.id]);
+    } else {
+      await consumeCampfireKit(conn, pid);
+      await conn.query(
+        `INSERT INTO world_campfires (owner_player_id, map_x, map_y, created_at, expires_at)
+         VALUES (?, ?, ?, ?, ?)`,
+        [pid, x, y, now, now + CAMPFIRE_DURATION]
+      );
+    }
+    await conn.commit();
+    return res.json({ success: true, expiresAt: now + CAMPFIRE_DURATION });
+  } catch (error: any) {
+    await conn.rollback();
+    const conflict = error?.code === "ER_DUP_ENTRY";
+    return res.status(400).json({ success: false,
+      error: conflict ? "Another player just lit a fire here. Reopen Rest to use it." : (error?.message || "Could not start fire.") });
+  } finally { conn.release(); }
 });
 
 router.post("/leave", requireLogin, async (req, res) => {

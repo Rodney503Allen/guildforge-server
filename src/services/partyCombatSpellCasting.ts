@@ -1,3 +1,4 @@
+import { isBurrowed, krythaxState } from "./krythaxPhases";
 // src/services/partyCombatSpellCasting.ts
 //
 // Shared player spell-casting pipeline for party combat.
@@ -363,6 +364,9 @@ export async function castPartyCombatSpellUnlocked<
       .trim()
       .toLowerCase();
 
+  if (isBurrowed(session.enemy) && (isDamagingSpell || ["enemy", "all_enemies"].includes(targetType))) {
+    return {ok:false,error:"Krythax is underground and cannot be targeted."};
+  }
   let targetPlayer:
     PartyCombatPlayer |
     null =
@@ -836,6 +840,23 @@ export async function castPartyCombatSpellUnlocked<
       spellContext,
       result
     );
+
+  // Handlers normally commit HP through setHP. Do not replay their raw HP result.
+  if (krythaxState(session.enemy)) {
+    if (session.enemy.hp === enemyHPBeforeCast && result.enemyHP !== undefined && Number(result.enemyHP) < enemyHPBeforeCast && spellEnemy.setHP) {
+      await spellEnemy.setHP(Number(result.enemyHP));
+    }
+    result.enemyHP = session.enemy.hp;
+    result.damage = Math.max(0, enemyHPBeforeCast - session.enemy.hp);
+    result.killedEnemy = session.enemy.hp <= 0;
+    if (Array.isArray((result as any).enemyResults)) {
+      for (const hit of (result as any).enemyResults) {
+        if (Number(hit.enemyId) === Number(spellEnemy.id)) {
+          hit.damage = result.damage; hit.enemyHP = result.enemyHP; hit.killedEnemy = result.killedEnemy;
+        }
+      }
+    }
+  }
 
   const berserkerCriticalGauge =
     await processBerserkerCriticalGauge(

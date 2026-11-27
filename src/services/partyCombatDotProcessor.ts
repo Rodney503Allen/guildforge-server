@@ -1,3 +1,4 @@
+import { phaseDamage, isBurrowed } from "./krythaxPhases";
 // src/services/partyCombatDotProcessor.ts
 //
 // Shared DoT processing for party combat.
@@ -117,14 +118,15 @@ export async function processPartyCombatDots<
       enemyHP >
         0
     ) {
-      const tickDamage =
+      const tickDamage = phaseDamage(session.enemy,
         calculateDistributedTickDamage(
           dot.totalDamage,
           dot.totalTicks,
           dot.ticksApplied,
-        );
+        ));
 
       dot.ticksApplied++;
+      if (isBurrowed(session.enemy)) { dot.nextTickAt += dot.tickIntervalMs; continue; }
 
       if (
         (

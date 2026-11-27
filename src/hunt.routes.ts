@@ -6,7 +6,7 @@ import {
   getActivePartyHunt,
   acceptHunt,
   abandonHunt,
-  investigateHuntClue
+  investigateHuntClue, getHuntResonance, advanceHuntObjective
 } from "./huntService";
 
 import {
@@ -781,4 +781,16 @@ router.post(
 );
 
 
+router.get("/hunts/resonance", requireLogin, async (req: any, res) => {
+  try { return res.json({ok:true, puzzle: await getHuntResonance(Number(req.session.playerId))}); }
+  catch (err: any) { return res.status(400).json({ok:false,error:err.message}); }
+});
+router.post("/hunts/resonance", requireLogin, async (req: any, res) => {
+  try {
+    const sequence = req.body?.sequence;
+    if (!Array.isArray(sequence) || sequence.length !== 4 || new Set(sequence).size !== 4 || !sequence.every(s => ["Frost","Stone","Wind","Thunder"].includes(s))) throw new Error("Choose each rune exactly once.");
+    const progress = await advanceHuntObjective(Number(req.session.playerId), {type:"PUZZLE",sequence});
+    return res.json({ok:true,progress});
+  } catch (err: any) { return res.status(400).json({ok:false,error:err.message}); }
+});
 export default router;

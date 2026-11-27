@@ -2396,9 +2396,7 @@ function renderHuntEncounter(
 
   setHuntText(
     "huntBossMeta",
-    `Level ${
-      target.level ?? "—"
-    }`
+    `Level ${target.level ?? "—"}${target.phase ? ` · ${target.phase.phase.toUpperCase()} · ${Math.ceil(target.phase.remainingMs / 1000)}s · Frozen Fury ×${target.phase.fury}` : ""}`
   );
 
   setHuntText(

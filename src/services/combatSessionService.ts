@@ -336,7 +336,7 @@ async function refreshSessionEnemy(session: CombatSession) {
     agility: Math.max(0, baseEnemyAgility),
     vitality: Number(debuffs.vitality || 0),
     intellect: Number(debuffs.intellect || 0),
-    crit: Number(enemyRow.crit ?? 0) + Number(debuffs.crit || 0),
+    crit: clamp(Number(enemyRow.crit ?? 0) * 0.005 + Number(debuffs.crit || 0), 0, 1),
     hpoints: Number(enemyRow.hp ?? 0),
     spoints: 0,
     maxhp: modifiedMaxHp,
@@ -1067,7 +1067,7 @@ async function processEnemyAction(session: CombatSession) {
       mitigation!.voidFeedbackDamage,
     );
     session.enemy.hp = Math.max(0, session.enemy.hp - reflected);
-    await db.query(`UPDATE player_creatures SET hpoints=? WHERE id=?`, [
+    await db.query(`UPDATE player_creatures SET hp=? WHERE id=?`, [
       session.enemy.hp,
       session.enemyInstanceId,
     ]);
@@ -1080,7 +1080,7 @@ async function processEnemyAction(session: CombatSession) {
   if ((mitigation?.thornsDamage ?? 0) > 0) {
     const reflected = Math.min(session.enemy.hp, mitigation!.thornsDamage);
     session.enemy.hp = Math.max(0, session.enemy.hp - reflected);
-    await db.query(`UPDATE player_creatures SET hpoints = ? WHERE id = ?`, [
+    await db.query(`UPDATE player_creatures SET hp = ? WHERE id = ?`, [
       session.enemy.hp,
       session.enemyInstanceId,
     ]);
@@ -1261,7 +1261,7 @@ async function processEnemyAction(session: CombatSession) {
       }
       if (session.enemy.effectType !== 'bleed' || hpDamage > 0) {
       const kind = session.enemy.effectType;
-      const label = kind === 'frost' && outcome.effect.stacks >= 2 ? 'Frozen' : CREATURE_EFFECTS[kind].label;
+      const label = kind === 'frost' && outcome.effect.stacks >= 2 ? 'Deep Freeze' : CREATURE_EFFECTS[kind].label;
       pushLog(session, `${CREATURE_EFFECTS[kind].icon} ${label} affects you${kind === 'frost' ? ` (${outcome.effect.stacks}/2)` : ''}!`);
       if (kind === 'frost') session.player.atbRateMult = Number(player.atbRateMult ?? 1) * (hasDeepFreeze(session.effects.playerDebuffs) ? 0.5 : 1);
       }
@@ -1483,9 +1483,8 @@ export async function advanceCombatSession(session: CombatSession) {
   }
 
   const now = Date.now();
-  const elapsedMs = Math.max(0, now - session.updatedAt);
-  // Account for the portion of this tick spent chilled, frozen or lightning-stunned.
-  // Capture these windows BEFORE expiring effects are pruned below.
+  // Integrate ATB over each status-effect interval. Only lightning pauses
+  // actions; two frost stacks halve ATB fill without affecting auto-attacks.
   const tickStart = session.updatedAt;
   const activeDuringTick = session.effects.playerDebuffs.filter(e => e.expiresAt > tickStart);
   const boundaries = [tickStart, now];
@@ -1494,32 +1493,26 @@ export async function advanceCombatSession(session: CombatSession) {
     if (effect.expiresAt > tickStart && effect.expiresAt < now) boundaries.push(effect.expiresAt);
   }
   boundaries.sort((a, b) => a - b);
-  let lostAutoMs = 0;
-  const atbSegments: Array<{ start: number; end: number; paused: boolean }> = [];
+  const baseAtbMult = Number(playerExists.atbRateMult ?? 1);
+  let lightningPauseMs = 0;
   for (let i = 1; i < boundaries.length; i++) {
     const start = boundaries[i - 1];
     const end = boundaries[i];
     if (end <= start) continue;
     const midpoint = (start + end) / 2;
-    const frost = activeDuringTick.find(e => e.type === 'frost' && e.appliedAt <= midpoint && e.expiresAt > midpoint);
+    const frost = activeDuringTick.some(e => e.type === 'frost' && e.stacks >= 2 && e.appliedAt <= midpoint && e.expiresAt > midpoint);
     const lightning = activeDuringTick.some(e => e.type === 'lightning' && e.appliedAt <= midpoint && e.expiresAt > midpoint);
-    const paused = lightning || !!(frost && frost.stacks >= 2);
-    const rate = paused ? 0 : frost ? 0.5 : 1;
-    lostAutoMs += (end - start) * (1 - rate);
-    atbSegments.push({ start, end, paused });
+    if (lightning) {
+      lightningPauseMs += end - start;
+    } else {
+      session.player.atbRateMult = baseAtbMult * (frost ? 0.5 : 1);
+      advanceCombatActorGauge(session.player, start, end);
+    }
   }
-  session.nextPlayerAutoAttackAt += lostAutoMs;
-  // Process player-facing effects before advancing ATB, so expiry restores speed.
+  session.nextPlayerAutoAttackAt += lightningPauseMs;
   await processPlayerCreatureEffects(session, now);
   if (session.state !== 'active') return session;
-  session.player.atbRateMult = Number(playerExists.atbRateMult ?? 1) * (hasDeepFreeze(session.effects.playerDebuffs, now) ? 0.5 : 1);
-  const elapsedSec = elapsedMs / 1000;
-
-  // Pause ATB only for the actual stunned portion of each tick, including
-  // when a short Lightning stun expires between two server updates.
-  for (const segment of atbSegments) {
-    if (!segment.paused) advanceCombatActorGauge(session.player, segment.start, segment.end);
-  }
+  session.player.atbRateMult = baseAtbMult * (hasDeepFreeze(session.effects.playerDebuffs, now) ? 0.5 : 1);
   advanceCombatActorGauge(session.enemy, session.updatedAt, now);
 
   session.updatedAt = now;

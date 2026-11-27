@@ -89,6 +89,7 @@ export type HuntProgressEventType =
   | "ENTER_REGION"
   | "KILL"
   | "TRACK"
+  | "PUZZLE"
   | "INTERACT"
   | "BOSS";
 
@@ -100,4 +101,5 @@ export interface HuntProgressEvent {
   objectId?: number;
 
   amount?: number;
+  sequence?: string[];
 }

@@ -16,9 +16,13 @@ export type QuestObjectiveType =
   | "GATHER"
   | "COMPLETE_ACTIVITY"
   | "EVENT"
-  | "REACH_LOCATION";
+  | "REACH_LOCATION"
+  | "ESCORT"
+  | "PUZZLE";
 
 export type QuestEvent =
+  | { type: "PUZZLE_SOLVED"; puzzleId: number; worldObjectId: number }
+  | { type: "ESCORT_COMPLETED"; objectiveId: number }
   | { type: "CREATURE_KILLED"; creatureId: number; regionName?: string | null; amount?: number }
   | { type: "WORLD_OBJECT_INTERACTED"; worldObjectId: number; objectDefId?: number | null; regionName?: string | null; amount?: number }
   | { type: "WORLD_OBJECT_DESTROYED"; worldObjectId?: number | null; objectDefId?: number | null; regionName?: string | null; amount?: number }
@@ -164,6 +168,13 @@ function objectiveMatchesEvent(o: any, event: QuestEvent): boolean {
   const params = parseParams(o.params_json);
 
   switch (type) {
+    case "PUZZLE":
+      return event.type === "PUZZLE_SOLVED"
+        && o.target_world_object_id != null
+        && Number(o.target_world_object_id) === event.worldObjectId
+        && Number(params.puzzleId) === event.puzzleId;
+    case "ESCORT":
+      return event.type === "ESCORT_COMPLETED" && Number(o.objectiveId || o.id) === event.objectiveId;
     case "KILL":
       if (event.type !== "CREATURE_KILLED") return false;
       if (o.target_creature_id != null && Number(o.target_creature_id) !== Number(event.creatureId)) return false;
@@ -770,6 +781,14 @@ export async function applyInteractProgress(pid: number, worldObjectId: number):
     const dist = Math.abs(Number(player.map_x) - Number(obj.x)) + Math.abs(Number(player.map_y) - Number(obj.y));
     const radius = Math.max(0, Number(obj.interaction_radius) || 1);
     if (dist > radius) throw new Error("TOO_FAR_AWAY");
+
+    // Narrative-first interaction: defer the original INTERACT objective until
+    // the player completes the validated story scene.
+    const { startInteractionScene } = await import("./questEventService");
+    const storyScene = await startInteractionScene(pid, worldObjectId);
+    if (storyScene) {
+      return { success: true, storyPending: true, storyScene };
+    }
 
     const out = await advanceQuestObjectives(pid, {
       type: "WORLD_OBJECT_INTERACTED",

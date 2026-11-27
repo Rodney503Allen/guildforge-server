@@ -5,7 +5,7 @@ import { recordCreatureSeen } from "./bestiaryService";
 
 // Halloween 2026 seasonal event switch. Set to false to immediately stop
 // new Hallowed creatures from spawning without removing event data/rewards.
-const HALLOWED_EVENT_ACTIVE = true;
+const HALLOWED_EVENT_ACTIVE = false;
 const HALLOWED_SPAWN_CHANCE = 0.10;
 const HALLOWED_HP_MULT = 1.15;
 const HALLOWED_ATTACK_MULT = 1.10;

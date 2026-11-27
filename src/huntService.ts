@@ -1,3 +1,4 @@
+import { randomInt } from "crypto";
 //huntService.ts
 import { db } from "./db";
 
@@ -1462,6 +1463,18 @@ export async function acceptHunt(
       );
 
 
+    if (huntId === 4) {
+      const symbols = ["Frost", "Stone", "Wind", "Thunder"];
+      for (let i = symbols.length - 1; i > 0; i--) {
+        const j = randomInt(i + 1);
+        [symbols[i], symbols[j]] = [symbols[j], symbols[i]];
+      }
+      await connection.query(
+        "INSERT INTO party_hunt_resonance (party_hunt_id, solution) VALUES (?, ?)",
+        [partyHuntId, symbols.join(",")]
+      );
+    }
+
     /*
      * Initialize every objective.
      */
@@ -2433,6 +2446,32 @@ export async function advanceHuntObjective(
     }
 
 
+    if (event.type === "PUZZLE") {
+      if (Number(hunt.hunt_id) !== 4 || hunt.status !== "tracking") {
+        throw new Error("No active resonance puzzle.");
+      }
+      const [pending]: any = await connection.query(`
+        SELECT ho.id FROM party_hunt_objectives pho
+        JOIN hunt_objectives ho ON ho.id = pho.hunt_objective_id
+        WHERE pho.party_hunt_id = ? AND ho.objective_type IN ('ENTER_REGION','KILL','TRACK')
+          AND pho.is_complete = 0`, [partyHuntId]);
+      if (pending.length) throw new Error("Complete the tracking objectives first.");
+      const [location]: any = await connection.query(`
+        SELECT wm.region_id FROM players p JOIN world_map wm
+          ON wm.x = p.map_x AND wm.y = p.map_y WHERE p.id = ?`, [playerId]);
+      if (Number(location[0]?.region_id) !== 8) throw new Error("Return to Whisperpine Wilds.");
+      const [rows]: any = await connection.query(`SELECT solution,
+        IF(cooldown_until > NOW(), 1, 0) AS cooling FROM party_hunt_resonance
+        WHERE party_hunt_id = ? FOR UPDATE`, [partyHuntId]);
+      if (!rows.length) throw new Error("Resonance puzzle unavailable.");
+      if (rows[0].cooling) throw new Error("The stones are still cooling. Wait 10 seconds.");
+      if (event.sequence?.join(",") !== rows[0].solution) {
+        await connection.query("UPDATE party_hunt_resonance SET cooldown_until = DATE_ADD(NOW(), INTERVAL 10 SECOND) WHERE party_hunt_id = ?", [partyHuntId]);
+        await connection.commit();
+        return { advanced: false, reason: "incorrect_sequence" };
+      }
+    }
+
     const objective =
       objectiveRows[0];
 
@@ -2831,4 +2870,21 @@ return progress;
 
   }
 
+}
+export async function getHuntResonance(playerId: number) {
+  const active = await getActivePartyHunt(playerId);
+  if (!active || active.huntId !== 4 || active.status !== "tracking") return null;
+  const rows: any[] = await query(`SELECT r.solution,
+    GREATEST(0, COALESCE(TIMESTAMPDIFF(SECOND,NOW(),r.cooldown_until),0)) AS cooldown
+    FROM party_hunt_resonance r JOIN hunt_participants hp ON hp.party_hunt_id = r.party_hunt_id
+    WHERE r.party_hunt_id = ? AND hp.player_id = ?`, [active.partyHuntId, playerId]);
+  if (!rows.length) return null;
+  const [a,b,c,d] = String(rows[0].solution).split(",");
+  const found: any[] = await query(`SELECT hc.sort_order FROM party_hunt_clues pc
+    JOIN hunt_clues hc ON hc.id = pc.hunt_clue_id
+    WHERE pc.party_hunt_id = ? AND pc.is_investigated = 1 ORDER BY hc.sort_order`, [active.partyHuntId]);
+  const hints = [`${d} sounds last.`, `${b} sounds immediately before ${c}.`, `${a} sounds before ${b}.`];
+  return { hints: found.map(row => hints[Number(row.sort_order)-1]).filter(Boolean),
+    ready: active.objectives.filter(o => ["ENTER_REGION","KILL","TRACK"].includes(o.objectiveType)).every(o => o.isComplete),
+    cooldown: Number(rows[0].cooldown) };
 }

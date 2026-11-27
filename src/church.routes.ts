@@ -5,6 +5,7 @@
 import express from "express";
 import { db } from "./db";
 import { getFinalPlayerStats } from "./services/playerService";
+import { getFavorStatus } from "./services/sanctuaryFavorService";
 
 const router = express.Router();
 const WAIT_TIME = 5 * 60 * 1000; // 5 minutes
@@ -66,6 +67,12 @@ function getRestoreCost(level: number) {
 function getReviveCost(level: number) {
   return Math.max(50, Math.floor(level * 18));
 }
+function discountedCost(base: number, discount: number) {
+  // Database discounts are percentage values (e.g. 5 for 5%).
+  const pct = Math.max(0, Math.min(100, Number(discount) || 0));
+  return Math.max(0, Math.ceil(base * (1 - pct / 100)));
+}
+
 // =======================
 // SANCTUARY PAGE
 // =======================
@@ -111,9 +118,10 @@ router.get("/", requireLogin, async (req, res) => {
   }
 
   const isDead = hpoints <= 0;
-  const healCost = getHealCost(base.level);
-  const restoreCost = getRestoreCost(base.level);
-  const reviveCost = getReviveCost(base.level);
+  const { rank } = await getFavorStatus(pid);
+  const healCost = discountedCost(getHealCost(base.level), rank.heal_discount);
+  const restoreCost = discountedCost(getRestoreCost(base.level), rank.restore_discount);
+  const reviveCost = discountedCost(getReviveCost(base.level), rank.revive_discount);
   const secondsLeft =
     revive_at ? Math.max(0, Math.ceil((revive_at - Date.now()) / 1000)) : 0;
 
@@ -156,8 +164,12 @@ res.send(`
   <script defer src="/ui/toast.js"></script>
 
   <link rel="stylesheet" href="/church.css">
+  <link rel="stylesheet" href="/sanctuaryDonationsModal.css">
+  <link rel="stylesheet" href="/sanctuaryRespec.css">
   <script src="/audioManager.js"></script>
   <script defer src="/church.js"></script>
+  <script defer src="/sanctuaryDonationsModal.js"></script>
+  <script defer src="/sanctuaryRespec.js"></script>
 </head>
 
 <body>
@@ -280,17 +292,27 @@ res.send(`
                 <button class="btn disabled" disabled>Coming Soon</button>
               </div>
 
-              <div class="serviceTile isLocked frame-host">
+              <div class="serviceTile frame-host">
+                <span class="frame-border sub" aria-hidden="true"></span>
+                <div class="serviceIcon">⚖️</div>
+                <div class="serviceLabel">
+                  <strong>Respecialization</strong>
+                  <span>Disciple unlock: one free attribute and skill reset, then paid resets.</span>
+                </div>
+                <button class="btn primary" type="button" id="openSanctuaryRespec">Respec</button>
+              </div>
+
+              <div class="serviceTile frame-host">
                 <span class="frame-border sub" aria-hidden="true"></span>
 
                 <div class="serviceIcon">📿</div>
 
                 <div class="serviceLabel">
                   <strong>Donate</strong>
-                  <span>Support the Sanctuary. Unlock favor later.</span>
+                  <span>Offer sacred relics to Valenyr and earn Favor.</span>
                 </div>
 
-                <button class="btn disabled" disabled>Coming Soon</button>
+                <button class="btn primary" type="button" id="openSanctuaryDonations">Donate Relics</button>
               </div>
 
             </div>
@@ -369,7 +391,7 @@ res.send(`
                 <h2>Sanctuary Reputation</h2>
                 <p>Your devotion is remembered.</p>
               </div>
-              <span class="badge warn">Coming Soon</span>
+              <span class="badge warn">Loading Favor</span>
             </div>
 
             <div class="cardBody">
@@ -396,54 +418,54 @@ res.send(`
                 <div class="repRankRow active frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Pilgrim</span>
-                  <small>Entry rank. Sanctuary services unlocked.</small>
+                  <small>Basic healing, spirit restoration, and revival services.</small>
                 </div>
 
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Acolyte</span>
-                  <small>Minor healing discounts.</small>
+                  <small>Blessing of the Pilgrim; 5% discount on restoration services.</small>
                 </div>
 
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Disciple</span>
-                  <small>Basic blessings become available.</small>
+                  <small>Attribute and skill respecs available.</small>
                 </div>
 
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Devotee</span>
-                  <small>Improved discounts and stronger boons.</small>
+                  <small>Sacred Provisioner access; 10% off healing and restoration.</small>
                 </div>
 
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Oathbound</span>
-                  <small>Unlocks purification services.</small>
+                  <small>Rite of Purification for cursed equipment.</small>
                 </div>
 
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Anointed</span>
-                  <small>Reduced revival cost.</small>
+                  <small>Greater Blessings; 15% discount on paid revival.</small>
                 </div>
 
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Radiant</span>
-                  <small>Advanced Sanctuary blessings.</small>
+                  <small>Special blessing and cosmetic set; 15% off healing and restoration.</small>
                 </div>
 
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Ascendant</span>
-                  <small>Highest favor with the Sanctuary.</small>
+                  <small>Ascendant title and portrait; 20% off Sanctuary services.</small>
                 </div>
               </div>
 
               <div class="repNote">
-                Reputation will be earned through donations, Sanctuary quests, purification tasks, and future faith-based services.
+                Donate the Relics of Valenyr to gain permanent Favor and advance your Sanctuary rank.
               </div>
             </div>
           </div>
@@ -453,6 +475,35 @@ res.send(`
     </div>
   </main>
 
+  <div class="sanctuary-donation-overlay" id="sanctuaryDonationOverlay" hidden>
+    <section class="sanctuary-donation-modal" role="dialog" aria-modal="true" aria-labelledby="sanctuaryDonationTitle" tabindex="-1">
+      <header class="sanctuary-donation-header">
+        <div><span class="sanctuary-donation-eyebrow">SANCTUARY OF LIGHT</span>
+          <h2 id="sanctuaryDonationTitle">Sacred Offerings</h2>
+          <p>Return the Relics of Valenyr. Every offering deepens your devotion.</p>
+        </div>
+        <button type="button" id="closeSanctuaryDonations" class="sanctuary-donation-close" aria-label="Close donations">×</button>
+      </header>
+      <div class="sanctuary-donation-standing" id="sanctuaryDonationStanding">Loading your standing…</div>
+      <div id="sanctuaryDonationMessage" class="sanctuary-donation-message" role="status" aria-live="polite"></div>
+      <div class="sanctuary-donation-list" id="sanctuaryDonationList" aria-live="polite">
+        <div class="sanctuary-donation-loading">Gathering the relic records…</div>
+      </div>
+      <footer class="sanctuary-donation-footer">
+        <span>Donated relics are consumed. Favor is permanent.</span>
+        <button type="button" id="footerCloseSanctuaryDonations" class="btn">Close</button>
+      </footer>
+    </section>
+  </div>
+  <div class="sanctuary-respec-overlay" id="sanctuaryRespecOverlay" hidden>
+    <section class="sanctuary-respec-modal" role="dialog" aria-modal="true" aria-labelledby="sanctuaryRespecTitle">
+      <button class="sanctuary-respec-close" type="button" id="closeSanctuaryRespec" aria-label="Close">×</button>
+      <h2 id="sanctuaryRespecTitle">Sanctuary Respecialization</h2>
+      <p id="sanctuaryRespecStanding">Consulting the Sanctuary records…</p>
+      <div class="sanctuary-respec-options" id="sanctuaryRespecOptions"></div>
+      <p id="sanctuaryRespecMessage" role="status"></p>
+    </section>
+  </div>
   <div class="toast-wrap" id="toastWrap"></div>
 </body>
 </html>
@@ -473,7 +524,8 @@ router.post("/heal", requireLogin, async (req, res) => {
 
   if (base.hpoints <= 0) return res.redirect("/church");
   if (base.hpoints >= stats.maxhp) return res.redirect("/church");
-const cost = getHealCost(base.level);
+const { rank } = await getFavorStatus(pid);
+ const cost = discountedCost(getHealCost(base.level), rank.heal_discount);
 
 const [r]: any = await db.query(
   `UPDATE players SET hpoints=?, gold=gold-? WHERE id=? AND gold >= ?`,
@@ -504,7 +556,8 @@ router.post("/restore", requireLogin, async (req, res) => {
 
   if (base.hpoints <= 0) return res.redirect("/church");
   if (base.spoints >= stats.maxspoints) return res.redirect("/church");
-  const cost = getRestoreCost(base.level);
+  const { rank } = await getFavorStatus(pid);
+   const cost = discountedCost(getRestoreCost(base.level), rank.restore_discount);
 
   const [r]: any = await db.query(
     `UPDATE players SET spoints=?, gold=gold-? WHERE id=? AND gold >= ?`,
@@ -550,7 +603,8 @@ router.post("/revive", requireLogin, async (req, res) => {
       });
     }
 
-    const cost = getReviveCost(base.level);
+    const { rank } = await getFavorStatus(pid);
+    const cost = discountedCost(getReviveCost(base.level), rank.revive_discount);
 
     const [result]: any = await db.query(
       `

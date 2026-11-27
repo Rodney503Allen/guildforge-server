@@ -1,0 +1,10 @@
+.sanctuary-respec-overlay[hidden]{display:none!important}
+.sanctuary-respec-overlay{position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.78);display:grid;place-items:center;padding:20px}
+.sanctuary-respec-modal{position:relative;width:min(600px,100%);max-height:90vh;overflow:auto;background:#171a20;color:#f1e6cf;border:1px solid #8b754b;border-radius:12px;padding:28px;box-shadow:0 16px 55px #000}
+.sanctuary-respec-modal h2{font-family:Cinzel,serif;margin:0 0 10px}
+.sanctuary-respec-close{position:absolute;right:15px;top:12px;border:0;background:transparent;color:inherit;font-size:26px;cursor:pointer}
+.sanctuary-respec-options{display:grid;gap:12px;margin:20px 0}
+.sanctuary-respec-option{padding:16px;border:1px solid #51452e;border-radius:8px;background:#20232a}
+.sanctuary-respec-option p{color:#c7c1b7;font-size:14px}
+.sanctuary-respec-option button:disabled{opacity:.5;cursor:not-allowed}
+#sanctuaryRespecMessage{min-height:1.5em}
