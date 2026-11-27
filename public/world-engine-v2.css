@@ -1,0 +1,11 @@
+.gf-v2-terrain{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0;}
+#Grid > .tile.gf-v2-natural{background:transparent!important;box-shadow:none!important;border:0!important;}
+.gf-v2-natural .procedural-decoration,.gf-v2-natural .procedural-biome-transition{display:none!important;}
+.gf-v2-natural.player::after{display:none!important;}
+.world-player-sprite__body:has(svg){background:none!important;border:0!important;box-shadow:none!important;width:calc(var(--tile)*.62)!important;height:calc(var(--tile)*.78)!important;display:block!important;}
+.world-player-sprite__body svg{width:100%;height:100%;overflow:visible;filter:drop-shadow(0 2px 2px #17242188);}
+.world-player-sprite.is-moving .gf-v2-leg-a{animation:gf-v2-gait .24s alternate infinite;transform-origin:27px 54px;}
+.world-player-sprite.is-moving .gf-v2-leg-b{animation:gf-v2-gait .24s alternate-reverse infinite;transform-origin:37px 54px;}
+@keyframes gf-v2-gait{from{transform:rotate(-22deg)}to{transform:rotate(22deg)}}
+@media(prefers-reduced-motion:reduce){.world-player-sprite.is-moving .gf-v2-leg-a,.world-player-sprite.is-moving .gf-v2-leg-b{animation:none}}
+.world-player-sprite[data-direction="west"] .world-player-sprite__body:has(svg){transform:translate(-50%,-50%) scaleX(-1)!important;}

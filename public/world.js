@@ -1855,6 +1855,7 @@ function ensureWorldPlayerSprite() {
     viewport.appendChild(sprite);
   }
 
+  window.GFWorldEngine?.character(sprite);
   positionWorldPlayerSprite();
   ensureWorldPlayerResizeObserver();
 
@@ -3002,12 +3003,11 @@ function renderWorldFromData({
   // Draw every road cell as one continuous world-level layer. Because the
   // canvas lives inside #Grid it moves through the exact same camera transform
   // as the terrain during continuous WASD travel.
-  drawProceduralRoadCanvas(
-    grid,
-    tileMap,
-    minX,
-    minY
-  );
+  if (window.GFWorldEngine?.enabled) {
+    window.GFWorldEngine.paint(grid, tileMap, minX, minY, objectMap);
+  } else {
+    drawProceduralRoadCanvas(grid, tileMap, minX, minY);
+  }
 
   // Every server-confirmed tile boundary recenters the hidden 11x11 buffer.
   // The visible world does not jump because the old end frame and new base
@@ -4672,6 +4672,32 @@ window.enterDungeonFromWorld =
 // tile step, then stops cleanly on the next tile center.
 const heldWorldDirections = new Set();
 let mostRecentWorldDirection = null;
+let gfClickTarget = null;
+function gfClickDirection() {
+  if (!gfClickTarget || !currentWorldPlayerPosition) return null;
+  const start = currentWorldPlayerPosition;
+  const key = (x,y) => `${x},${y}`;
+  const goal = key(gfClickTarget.x,gfClickTarget.y);
+  const queue = [{...start,first:null}], seen = new Set([key(start.x,start.y)]);
+  for (let i=0;i<queue.length;i++) {
+    const p=queue[i];
+    if(key(p.x,p.y)===goal){if(!p.first)gfClickTarget=null;return p.first;}
+    for(const [dir,dx,dy] of [['north',0,-1],['south',0,1],['west',-1,0],['east',1,0]]){
+      const x=p.x+dx,y=p.y+dy,k=key(x,y),tile=worldTileCache.get(k);
+      if(seen.has(k)||!tile||['water','void'].includes(String(tile.terrain).toLowerCase()))continue;
+      seen.add(k);queue.push({x,y,first:p.first||dir});
+    }
+  }
+  gfClickTarget=null;return null;
+}
+document.addEventListener('click', e => {
+  if(!window.GFWorldEngine?.enabled || isInCombat() || pendingCombatEnemy || moveLock || heldWorldDirections.size) return;
+  if(e.target.closest('button,a,input,.world-nearby-player,.tile-overlay,.resource-node-marker,.gf-treasure-chest,.hunt-target-marker,.hunt-clue-marker'))return;
+  const tile=e.target.closest('#Grid > .tile');
+  if(!tile)return;
+  gfClickTarget={x:Number(tile.dataset.x),y:Number(tile.dataset.y)};
+  continueHeldWorldMovement();
+});
 
 function directionFromWorldKey(key) {
   switch (String(key || "").toLowerCase()) {
@@ -4715,9 +4741,9 @@ function isWorldTypingTarget(target) {
 }
 
 function continueHeldWorldMovement() {
-  if (moveLock || isInCombat()) return;
+  if (moveLock || isInCombat() || pendingCombatEnemy) return;
 
-  const dir = getHeldWorldDirection();
+  const dir = getHeldWorldDirection() || gfClickDirection();
   if (!dir) {
     setWorldPlayerMotion(lastMoveDir || "south", false);
     return;
@@ -4734,6 +4760,7 @@ document.addEventListener("keydown", (e) => {
 
   if (isInCombat()) return;
 
+  gfClickTarget = null;
   const wasHeld = heldWorldDirections.has(dir);
   heldWorldDirections.add(dir);
   mostRecentWorldDirection = dir;
@@ -4756,6 +4783,7 @@ document.addEventListener("keyup", (e) => {
 });
 
 window.addEventListener("blur", () => {
+  gfClickTarget = null;
   heldWorldDirections.clear();
   mostRecentWorldDirection = null;
 });
@@ -4859,7 +4887,7 @@ async function moveWorld(dir) {
     window.setTimeout(() => {
       moveLock = false;
 
-      if (!isInCombat() && heldWorldDirections.size) {
+      if (!isInCombat() && !pendingCombatEnemy && (heldWorldDirections.size || gfClickTarget)) {
         continueHeldWorldMovement();
       } else {
         setWorldPlayerMotion(lastMoveDir || dir, false);
@@ -4926,6 +4954,7 @@ async function moveWorld(dir) {
       responseResult;
 
     if (!res.ok || !data?.success) {
+      gfClickTarget = null;
       const rollbackStartedAt =
         performance.now();
 
@@ -4981,6 +5010,7 @@ async function moveWorld(dir) {
       data.inCombat &&
       data.enemy
     ) {
+      gfClickTarget = null;
       heldWorldDirections.clear();
       mostRecentWorldDirection =
         null;
@@ -5146,6 +5176,7 @@ async function moveWorld(dir) {
       )}ms`
     );
   } catch (err) {
+    gfClickTarget = null;
     console.error(
       "World movement failed",
       err
