@@ -9,3 +9,9 @@
 @keyframes gf-v2-gait{from{transform:rotate(-22deg)}to{transform:rotate(22deg)}}
 @media(prefers-reduced-motion:reduce){.world-player-sprite.is-moving .gf-v2-leg-a,.world-player-sprite.is-moving .gf-v2-leg-b{animation:none}}
 .world-player-sprite[data-direction="west"] .world-player-sprite__body:has(svg){transform:translate(-50%,-50%) scaleX(-1)!important;}
+
+/* Separate decorative layers, with foreground crossing the player plane. */
+.gf-v2-background-props,.gf-v2-foreground{position:absolute;left:0;top:0;pointer-events:none;}
+.gf-v2-background-props{width:100%;height:100%;z-index:1;}
+.gf-v2-foreground{z-index:101;transform-origin:0 0;}
+.world-player-sprite[data-direction="north"] svg{filter:brightness(.84) drop-shadow(0 2px 2px #17242188);}
