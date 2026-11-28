@@ -118,7 +118,7 @@ function professionXpNeeded(level: number) {
 }
 
 
-export async function gatherNode(playerId: number, spawnedNodeId: number): Promise<GatherResult> {
+export async function gatherNode(playerId: number, spawnedNodeId: number, seamless?: { valid: () => boolean }): Promise<GatherResult> {
   const conn = await db.getConnection();
 
   try {
@@ -141,7 +141,7 @@ export async function gatherNode(playerId: number, spawnedNodeId: number): Promi
 
     const player = playerRows[0];
 
-    const [nodeRows]: any = await conn.query(
+    const [nodeRows]: any = seamless ? await conn.query(`SELECT rn.id AS nodeId,rn.name AS nodeName,rn.required_level,rn.base_xp,rn.base_gather_time_ms,p.id AS professionId,p.name AS professionName FROM resource_nodes rn JOIN professions p ON p.id=rn.profession_id WHERE rn.id=?`,[spawnedNodeId]) : await conn.query(
       `
       SELECT
         srn.id AS spawnedNodeId,
@@ -183,7 +183,7 @@ export async function gatherNode(playerId: number, spawnedNodeId: number): Promi
       Math.abs(Number(player.map_x) - Number(node.map_x)) +
       Math.abs(Number(player.map_y) - Number(node.map_y));
 
-    if (distance > 0) {
+    if (seamless ? !seamless.valid() : distance > 0) {
       throw new Error("too_far_from_node");
     }
 
@@ -356,6 +356,7 @@ export async function gatherNode(playerId: number, spawnedNodeId: number): Promi
       [professionLevel, professionExperience, playerId, node.professionId]
     );
 
+    if (!seamless) {
     await conn.query(
       `
       UPDATE spawned_resource_nodes
@@ -373,6 +374,8 @@ export async function gatherNode(playerId: number, spawnedNodeId: number): Promi
       [spawnedNodeId]
     );
 
+    }
+    if (seamless && !seamless.valid()) throw new Error("gathering_interrupted");
     await conn.commit();
 
     return {

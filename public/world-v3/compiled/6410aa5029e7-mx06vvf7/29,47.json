@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-moss","x":30469,"y":48493,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"foliage-berry","x":29975,"y":48763,"radius":23,"brush":"hard","softness":0.66,"solid":false},{"kind":"object","type":"nature-roots","x":29726,"y":49026,"radius":23,"brush":"hard","softness":0.66,"solid":false}],"terrain":true}

@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-small","x":34095,"y":50216,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"foliage-bush","x":33915,"y":50636,"radius":23,"brush":"hard","softness":0.66,"solid":false},{"kind":"object","type":"foliage-mushrooms","x":33947,"y":50954,"radius":23,"brush":"hard","softness":0.66,"solid":false}],"terrain":true}

@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-small","x":35953,"y":44823,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"nature-fallen-log","x":36265,"y":44811,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"tree-pine","x":36811,"y":44800,"radius":23,"brush":"soft","softness":0.66,"solid":true}],"terrain":true}

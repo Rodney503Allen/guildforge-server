@@ -1,6 +1,7 @@
 // Guildforge Global Tooltip System
 // public/ui/tooltip.js
 (function () {
+  if (/^\/world\/v3(?:\/|$)/.test(location.pathname)) return;
   const SEL = "[data-tooltip]";
 
   const tooltip = document.createElement("div");

@@ -6,6 +6,7 @@ import {
   type Socket,
 } from "socket.io";
 
+import { registerWorldV3Socket } from "./worldV3.routes";
 import { registerTradeSocket } from "./tradeSocket";
 import { registerPlayerSocket } from "./playerSocket";
 import { registerPartySocket } from "./partySocket";
@@ -217,6 +218,7 @@ export function initializeSocketServer(
 
     // Register feature-specific socket handlers.
     registerPlayerSocket(io!, socket);
+    registerWorldV3Socket(socket);
     registerTradeSocket(io!, socket);
     registerPartySocket(io!, socket);
     registerHuntSocket(io!, socket);
@@ -295,4 +297,9 @@ export function emitPlayerStatePatch(
     "player:state",
     patch,
   );
+}
+
+export function publishWorldChat(chatId: number, playerId: number, message: string, payload?: any) {
+  if (payload) io?.emit("world:chat-message", payload);
+  io?.emit("world:chat-bubble", { playerId, message, chatId });
 }

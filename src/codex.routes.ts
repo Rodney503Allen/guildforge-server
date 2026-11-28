@@ -1,7 +1,7 @@
 //src/codex.routes.ts
 import express from "express";
 import { db } from "./db";
-import { grantExperience } from "./services/experienceService";
+import { grantExperienceTx } from "./services/experienceService";
 
 const router = express.Router();
 
@@ -30,6 +30,7 @@ router.get("/api/codex", requireLoginApi, async (req, res) => {
       `
       SELECT
         c.id AS creatureId,
+        COALESCE(NULLIF(c.image, ''), NULLIF(c.creatureimage, ''), ca.img) AS creatureImage,
         c.name AS creatureName,
         c.description AS creatureDescription,
         c.level,
@@ -119,6 +120,8 @@ router.get("/api/codex", requireLoginApi, async (req, res) => {
       });
     }
 
+    const [regionRows]: any = await db.query(`SELECT DISTINCT s.creature_id, r.name FROM creature_spawn_regions s JOIN regions r ON r.id=s.region_id WHERE s.enabled=1 AND s.spawn_weight>0`);
+    const [dropRows]: any = await db.query(`SELECT d.creature_id, i.name, i.icon, d.min_qty, d.max_qty FROM creature_loot_items d JOIN items i ON i.id=d.item_id WHERE d.drop_chance>0`);
     const creatures = (rows || []).map((r: any) => {
       const seenCount = Number(r.seenCount || 0);
       const killCount = Number(r.killCount || 0);
@@ -139,7 +142,7 @@ router.get("/api/codex", requireLoginApi, async (req, res) => {
         .split(",")
         .filter(Boolean);
 
-      const creatureExp = Number(r.exper || 0);
+      const creatureExp = hasKilled ? Number(r.exper || 0) : 0;
 
       function milestoneReward(key: string) {
         if (key === "studied") return creatureExp * 25;
@@ -175,6 +178,8 @@ router.get("/api/codex", requireLoginApi, async (req, res) => {
       return {
         id: creatureId,
         state,
+        regions: regionRows.filter((x:any)=>Number(x.creature_id)===creatureId).map((x:any)=>String(x.name)),
+        drops: hasKilled ? dropRows.filter((x:any)=>Number(x.creature_id)===creatureId).map((x:any)=>({name:x.name,icon:x.icon,min:Number(x.min_qty),max:Number(x.max_qty)})) : [],
 
         name: isUnknown
           ? "Unknown Creature"
@@ -215,7 +220,7 @@ router.get("/api/codex", requireLoginApi, async (req, res) => {
 
         image: isUnknown
           ? null
-          : r.archetypeImg || "/images/defaults/creature.webp",
+          : r.creatureImage || "/images/defaults/creature.webp",
 
         progress: {
           seenCount,
@@ -287,14 +292,18 @@ router.post("/api/codex/claim", requireLoginApi, async (req, res) => {
     mastered: 100
   };
 
-  const requiredKills = milestoneRequired[milestoneKey];
+  const requiredKills = Object.prototype.hasOwnProperty.call(milestoneRequired, milestoneKey) ? milestoneRequired[milestoneKey] : 0;
 
   if (!Number.isFinite(creatureId) || !requiredKills) {
     return res.status(400).json({ error: "invalid_claim" });
   }
 
+  let conn: any;
   try {
-    const [[row]]: any = await db.query(
+    conn = await db.getConnection();
+    await conn.beginTransaction();
+    await conn.query("SELECT id FROM players WHERE id=? FOR UPDATE", [pid]);
+    const [[row]]: any = await conn.query(
       `
       SELECT
         c.id,
@@ -316,22 +325,22 @@ router.post("/api/codex/claim", requireLoginApi, async (req, res) => {
       [pid, pid, milestoneKey, creatureId]
     );
 
-    if (!row) return res.status(404).json({ error: "creature_not_found" });
+    if (!row) { await conn.rollback(); return res.status(404).json({ error: "creature_not_found" }); }
 
     const killCount = Number(row.killCount || 0);
     if (killCount < requiredKills) {
-      return res.status(400).json({ error: "milestone_not_complete" });
+      await conn.rollback(); return res.status(400).json({ error: "milestone_not_complete" });
     }
 
     if (row.claimId) {
-      return res.status(400).json({ error: "reward_already_claimed" });
+      await conn.rollback(); return res.status(400).json({ error: "reward_already_claimed" });
     }
 
     const rewardExp = Math.max(0, Number(row.exper || 0) * requiredKills);
 
-    const { levelUp } = await grantExperience(pid, rewardExp);
 
-    await db.query(
+
+    await conn.query(
       `
       INSERT INTO player_bestiary_milestone_claims (
         player_id,
@@ -351,6 +360,8 @@ router.post("/api/codex/claim", requireLoginApi, async (req, res) => {
       ]
     );
     
+    const { levelUp } = await grantExperienceTx(conn, pid, rewardExp);
+    await conn.commit();
     res.json({
       success: true,
       creatureId,
@@ -359,9 +370,10 @@ router.post("/api/codex/claim", requireLoginApi, async (req, res) => {
       levelUp
     });
   } catch (err) {
+    if (conn) await conn.rollback();
     console.error("codex claim failed:", err);
     res.status(500).json({ error: "server_error" });
-  }
+  } finally { if (conn) conn.release(); }
 });
 
 // =======================

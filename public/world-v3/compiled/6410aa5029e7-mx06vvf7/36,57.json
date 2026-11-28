@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-small","x":37706,"y":59115,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"foliage-bush","x":37121,"y":58471,"radius":23,"brush":"hard","softness":0.66,"solid":false},{"kind":"object","type":"nature-stump-large","x":37211,"y":59190,"radius":23,"brush":"hard","softness":0.66,"solid":true}],"terrain":true}

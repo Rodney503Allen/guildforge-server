@@ -135,6 +135,22 @@ interface PerkDefinition {
   max_level: number;
 }
 
+router.get("/guild/native", requireLogin, async (req,res)=>{
+ try {
+ const pid=(req.session as any).playerId;
+ const member=await loadMyGuildMember(pid);
+ const [[player]]:any=await db.execute("SELECT gold FROM players WHERE id=?",[pid]);
+ if(!member){const [invites]=await db.execute("SELECT gi.id,g.name AS guild_name,p.name AS inviter FROM guild_invites gi JOIN guilds g ON g.id=gi.guild_id JOIN players p ON p.id=gi.inviter_id WHERE gi.invitee_id=?",[pid]);return res.json({member:null,invites,gold:player?.gold});}
+ const gid=member.guild_id;
+ const [[guild]]:any=await db.execute("SELECT name,level,experience,gold,description,perk_points,announcement FROM guilds WHERE id=?",[gid]);
+ const [members]=await db.execute("SELECT gm.player_id,p.name,p.level,gr.name AS role_name,gr.rank_order,gm.contribution,gm.joined_at FROM guild_members gm JOIN players p ON p.id=gm.player_id JOIN guild_roles gr ON gr.id=gm.role_id WHERE gm.guild_id=? ORDER BY gr.rank_order DESC,gm.contribution DESC",[gid]);
+ const [roles]=await db.execute("SELECT id,name,rank_order FROM guild_roles WHERE guild_id=? ORDER BY rank_order DESC",[gid]);
+ const [perks]=await db.execute("SELECT pd.*,COALESCE(gp.level,0) AS current_level FROM perk_definitions pd LEFT JOIN guild_perks gp ON gp.perk_id=pd.id AND gp.guild_id=? ORDER BY pd.category,pd.id",[gid]);
+ const [activity]=await db.execute("SELECT ga.action,ga.details,ga.created_at,ap.name AS actor_name,tp.name AS target_name FROM guild_activity ga LEFT JOIN players ap ON ap.id=ga.actor_player_id LEFT JOIN players tp ON tp.id=ga.target_player_id WHERE ga.guild_id=? ORDER BY ga.created_at DESC LIMIT 20",[gid]);
+ return res.json({member,guild,members,roles,perks,activity,gold:player?.gold,xpNeed:guildXpNeeded(guild.level)});
+ } catch(e){console.error(e);return res.status(500).json({error:"Guild unavailable"});}
+});
+
 router.get("/guild", requireLogin, async (req,res)=>{
 
   const pid = (req.session as any).playerId;
@@ -525,7 +541,7 @@ router.post("/guild/member/role", requireLogin, async (req:any, res:any) => {
     WHERE player_id=? AND guild_id=?
   `, [newRole.id, targetPlayerId, actor.guild_id]);
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
 
   await logGuildActivity(
   actor.guild_id,
@@ -574,7 +590,7 @@ router.post("/guild/announcement", requireLogin, async (req: any, res: any) => {
     announcement ? "Updated guild announcement" : "Cleared guild announcement"
   );
 
-  res.sendStatus(200);
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.sendStatus(200);
 });
 
 
@@ -622,7 +638,7 @@ router.post("/guild/member/kick", requireLogin, async (req:any, res:any) => {
     WHERE player_id=? AND guild_id=?
   `, [targetPlayerId, actor.guild_id]);
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
 
     await logGuildActivity(
   actor.guild_id,
@@ -684,7 +700,7 @@ if (!member) return res.send("You are not in a guild.");
   const xpGain = amount * 2;
   await addGuildXP(gid, xpGain);
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
   await logGuildActivity(
   gid,
   pid,
@@ -754,7 +770,7 @@ if (!hasPerm(member.permissions, PERMS.SPEND_PERK_POINTS)) {
     [gid]
   );
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
 });
 
 
@@ -887,7 +903,7 @@ router.post("/guild/create", requireLogin, async (req, res) => {
     VALUES (?, ?, ?)
   `, [gid, pid, masterRole.id]);
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
 });
 
 /* ============================================================================================
@@ -1059,7 +1075,7 @@ if (!hasPerm(inviter.permissions, PERMS.INVITE)) {
     VALUES (?, ?, ?)
   `,[inviter.guild_id, pid, target.id]);
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
 });
 
 /* =======================
@@ -1098,7 +1114,7 @@ await logGuildActivity(
   // Remove all invites after joining
   await db.execute("DELETE FROM guild_invites WHERE invitee_id=?", [pid]);
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
 });
 
 /* =======================
@@ -1113,7 +1129,7 @@ router.get("/guild/decline/:id", requireLogin, async (req,res)=>{
     WHERE id=? AND invitee_id=?
   `,[inviteId, pid]);
 
-  res.redirect("/guild");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/guild");
 });
 
 /* =======================
@@ -1125,6 +1141,7 @@ router.get("/guild/leave", requireLogin, async (req, res) => {
   const member = await loadMyGuildMember(pid);
   if (!member) return res.send("You are not in a guild.");
 
+  if (Number(member.owner_id) === Number(pid)) return res.status(403).send("Guild Master cannot leave before transferring leadership.");
   // Log BEFORE removal
   await logGuildActivity(
     member.guild_id,
@@ -1139,7 +1156,7 @@ router.get("/guild/leave", requireLogin, async (req, res) => {
     [pid]
   );
 
-  res.redirect("/");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/");
 });
 
 
@@ -1154,7 +1171,7 @@ router.get("/guild/delete", requireLogin, async (req,res)=>{
 const member = await loadMyGuildMember(pid);
 if (!member) return res.send("You are not in a guild.");
 
-if (!hasPerm(member.permissions, PERMS.ADMIN_GUILD)) {
+if (Number(member.owner_id) !== Number(pid) || !hasPerm(member.permissions, PERMS.ADMIN_GUILD)) {
   return res.send("Only the Guild Master can delete the guild.");
 }
 
@@ -1168,7 +1185,7 @@ if (!hasPerm(member.permissions, PERMS.ADMIN_GUILD)) {
   // ✅ Delete actual guild
   await db.execute("DELETE FROM guilds WHERE id=?", [guildId]);
 
-  res.redirect("/");
+  if (req.get("X-Guild-Native") === "1") res.json({ success: true }); else res.redirect("/");
 });
 
 

@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"tree-pine","x":34400,"y":46480,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"foliage-berry","x":33870,"y":46590,"radius":23,"brush":"hard","softness":0.66,"solid":false},{"kind":"object","type":"foliage-fern","x":34080,"y":46336,"radius":23,"brush":"hard","softness":0.66,"solid":false}],"terrain":true}

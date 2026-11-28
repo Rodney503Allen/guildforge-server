@@ -154,6 +154,7 @@ const [[row]]: any = await db.query(`
     pc.creature_id,
     pc.affix_id,
     pc.seasonal_variant,
+    pc.world_region_id AS encounter_world_region_id,
     pc.map_x AS encounter_map_x,
     pc.map_y AS encounter_map_y,
 
@@ -168,7 +169,7 @@ const [[row]]: any = await db.query(`
     ca.gold_mult,
     ca.loot_mult,
 
-    COALESCE(wm.region_name, r.name) AS region_name
+    COALESCE(v3r.name, wm.region_name, r.name) AS region_name
   FROM player_creatures pc
   JOIN creatures c
     ON c.id = pc.creature_id
@@ -181,6 +182,7 @@ const [[row]]: any = await db.query(`
    AND wm.y = p.map_y
   LEFT JOIN regions r
     ON r.id = wm.region_id
+  LEFT JOIN regions v3r ON v3r.id = pc.world_region_id
   WHERE pc.id = ?
     AND pc.player_id = ?
   LIMIT 1
@@ -218,7 +220,7 @@ const [[regionRow]]: any = await db.query(
   [playerId]
 );
 
-const regionId =
+const regionId = row.encounter_world_region_id != null ? Number(row.encounter_world_region_id) :
   regionRow?.region_id == null
     ? null
     : Number(regionRow.region_id);

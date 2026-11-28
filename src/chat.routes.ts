@@ -1,9 +1,11 @@
 import express from "express";
+import { publishWorldChat } from "./socketServer";
 import { db } from "./db";
 import { getInventory } from "./services/inventoryService";
 
 const router = express.Router();
 
+let nextChatId = Date.now() * 1000;
 const MAX_CHAT_LENGTH = 240;
 const MAX_LINKED_ITEMS = 4;
 
@@ -125,203 +127,10 @@ function buildItemSnapshot(item: any) {
 // =======================
 // FETCH WORLD CHAT
 // =======================
-router.get(
-  "/api/chat/world",
-  async (req, res) => {
-    try {
-      const [rows]: any =
-        await db.query(`
-          SELECT
-            wc.id,
-            wc.player_id,
-            wc.player_name,
-            wc.message,
-            wc.created_at,
-            COALESCE(
-              a.image_url,
-              '/images/avatars/default_adventurer.webp'
-            ) AS portrait_url
-          FROM world_chat wc
-          LEFT JOIN players p
-            ON p.id = wc.player_id
-          LEFT JOIN avatars a
-            ON a.id = p.equipped_avatar_id
-            AND a.is_active = 1
-          ORDER BY wc.id DESC
-          LIMIT 50
-        `);
-
-      const messages =
-        (rows || []).reverse();
-
-      if (!messages.length) {
-        return res.json([]);
-      }
-
-      const messageIds =
-        messages.map(
-          (row: any) =>
-            Number(row.id)
-        );
-
-      const placeholders =
-        messageIds
-          .map(() => "?")
-          .join(",");
-
-      const [linkRows]: any =
-        await db.query(
-          `
-            SELECT
-              id,
-              world_chat_id,
-              link_index,
-              item_snapshot
-            FROM world_chat_item_links
-            WHERE world_chat_id IN (
-              ${placeholders}
-            )
-            ORDER BY
-              world_chat_id ASC,
-              link_index ASC
-          `,
-          messageIds
-        );
-
-      // Older chat snapshots were saved before weaponClass existed.
-      // Resolve their base weapon classes in one query so old links display correctly.
-      const legacyPlayerItemIds = [...new Set((linkRows || []).flatMap((link: any) => {
-        try {
-          const snapshot = typeof link.item_snapshot === "string"
-            ? JSON.parse(link.item_snapshot)
-            : link.item_snapshot;
-          const id = Number(snapshot?.playerItemId ?? snapshot?.player_item_id);
-          return snapshot?.slot === "weapon" && !snapshot?.weaponClass && Number.isInteger(id) && id > 0
-            ? [id] : [];
-        } catch { return []; }
-      }))];
-      const legacyWeaponClasses = new Map<number, string>();
-      if (legacyPlayerItemIds.length) {
-        const [weaponRows]: any = await db.query(
-          `SELECT pi.id AS player_item_id, ib.weapon_class
-           FROM player_items pi
-           JOIN item_bases ib ON ib.id = pi.item_base_id
-           WHERE pi.id IN (${legacyPlayerItemIds.map(() => "?").join(",")})`,
-          legacyPlayerItemIds
-        );
-        for (const row of weaponRows || []) {
-          if (row.weapon_class) legacyWeaponClasses.set(Number(row.player_item_id), String(row.weapon_class));
-        }
-      }
-
-      // Repair older saved Relic links that predate affix snapshot fields.
-      const oldRelicIds = [...new Set((linkRows || []).flatMap((link: any) => {
-        try {
-          const snap = typeof link.item_snapshot === "string" ? JSON.parse(link.item_snapshot) : link.item_snapshot;
-          const id = Number(snap?.playerItemId ?? snap?.player_item_id);
-          return String(snap?.rarity || "").toLowerCase() === "relic" &&
-            Number.isInteger(id) && id > 0 ? [id] : [];
-        } catch { return []; }
-      }))];
-      const oldRelicMeta = new Map<number, any>();
-      if (oldRelicIds.length) {
-        const [relicRows]: any = await db.query(
-          `SELECT pi.id AS player_item_id, ir.name AS relic_name,
-                  ir.icon AS relic_icon, ir.affix_name AS relic_affix_name,
-                  ir.affix_description AS relic_affix_description
-             FROM player_items pi JOIN item_relics ir ON ir.id = pi.relic_id
-            WHERE pi.id IN (${oldRelicIds.map(() => "?").join(",")})`, oldRelicIds
-        );
-        for (const r of relicRows || []) oldRelicMeta.set(Number(r.player_item_id), r);
-      }
-
-      const linksByMessage =
-        new Map<number, any[]>();
-
-      for (
-        const link of
-        linkRows || []
-      ) {
-        const chatId =
-          Number(
-            link.world_chat_id
-          );
-
-        let snapshot: any = null;
-
-        try {
-          snapshot =
-            typeof link.item_snapshot ===
-            "string"
-              ? JSON.parse(
-                  link.item_snapshot
-                )
-              : link.item_snapshot;
-        } catch {
-          snapshot = null;
-        }
-
-        if (!snapshot) continue;
-        if (snapshot.slot === "weapon" && !snapshot.weaponClass) {
-          snapshot.weaponClass = legacyWeaponClasses.get(
-            Number(snapshot.playerItemId ?? snapshot.player_item_id)
-          ) || null;
-        }
-
-        if (String(snapshot.rarity || "").toLowerCase() === "relic") {
-          const meta = oldRelicMeta.get(Number(snapshot.playerItemId ?? snapshot.player_item_id));
-          if (meta) {
-            snapshot.name = meta.relic_name || snapshot.name;
-            snapshot.icon = meta.relic_icon || snapshot.icon;
-            snapshot.relicAffixName = snapshot.relicAffixName || meta.relic_affix_name || null;
-            snapshot.relicAffixDescription = snapshot.relicAffixDescription || meta.relic_affix_description || null;
-          }
-        }
-        if (
-          !linksByMessage.has(chatId)
-        ) {
-          linksByMessage.set(
-            chatId,
-            []
-          );
-        }
-
-        linksByMessage
-          .get(chatId)!
-          .push({
-            id: Number(link.id),
-            index: Number(
-              link.link_index
-            ),
-            item: snapshot
-          });
-      }
-
-      return res.json(
-        messages.map(
-          (row: any) => ({
-            ...row,
-            item_links:
-              linksByMessage.get(
-                Number(row.id)
-              ) || []
-          })
-        )
-      );
-    } catch (err) {
-      console.error(
-        "World chat fetch failed:",
-        err
-      );
-
-      return res
-        .status(500)
-        .json({
-          error: "server_error"
-        });
-    }
-  }
-);
+router.get("/api/chat/world", (req, res) => {
+  if (!(req.session as any)?.playerId) return res.status(401).json({error: "Not logged in"});
+  return res.json([]);
+});
 
 // =======================
 // LINKABLE INVENTORY
@@ -418,9 +227,9 @@ router.post(
       const [[player]]: any =
         await db.query(
           `
-            SELECT name
-            FROM players
-            WHERE id = ?
+            SELECT p.name, COALESCE(a.image_url, '/images/avatars/default_adventurer.webp') AS portrait_url
+            FROM players p LEFT JOIN avatars a ON a.id = p.equipped_avatar_id AND a.is_active = 1
+            WHERE p.id = ?
             LIMIT 1
           `,
           [pid]
@@ -436,7 +245,7 @@ router.post(
       }
 
       const inventory =
-        await enrichRelicItems(await getInventory(pid));
+        linkedInventoryIds.length ? await enrichRelicItems(await getInventory(pid)) : [];
 
       const inventoryById =
         new Map(
@@ -467,80 +276,15 @@ router.post(
           });
       }
 
-      const conn =
-        await db.getConnection();
-
-      try {
-        await conn.beginTransaction();
-
-        const [insert]: any =
-          await conn.query(
-            `
-              INSERT INTO world_chat (
-                player_id,
-                player_name,
-                message
-              )
-              VALUES (?, ?, ?)
-            `,
-            [
-              pid,
-              player.name,
-              cleanMessage
-            ]
-          );
-
-        const chatId =
-          Number(insert.insertId);
-
-        for (
-          let index = 0;
-          index <
-          linkedItems.length;
-          index++
-        ) {
-          const snapshot =
-            buildItemSnapshot(
-              linkedItems[index]
-            );
-
-          await conn.query(
-            `
-              INSERT INTO
-                world_chat_item_links (
-                  world_chat_id,
-                  link_index,
-                  item_snapshot
-                )
-              VALUES (?, ?, ?)
-            `,
-            [
-              chatId,
-              index,
-              JSON.stringify(
-                snapshot
-              )
-            ]
-          );
-        }
-
-        await conn.commit();
-
-        return res.json({
-          success: true,
-          chatId
-        });
-      } catch (err) {
-        try {
-          await conn.rollback();
-        } catch {}
-
-        throw err;
-      } finally {
-        try {
-          conn.release();
-        } catch {}
-      }
+      const chatId = ++nextChatId;
+      const payload = {
+        id: chatId, player_id: pid, player_name: player.name,
+        portrait_url: player.portrait_url, message: cleanMessage,
+        created_at: new Date().toISOString(),
+        item_links: linkedItems.map((item, index) => ({id: index, index, item: buildItemSnapshot(item)}))
+      };
+      publishWorldChat(chatId, pid, cleanMessage || linkedItems.map(item => `[${item?.name || "Item"}]`).join(" "), payload);
+      return res.json({success: true, chatId, message: payload});
     } catch (err) {
       console.error(
         "World chat send failed:",

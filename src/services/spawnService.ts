@@ -10,11 +10,19 @@ const HALLOWED_SPAWN_CHANCE = 0.10;
 const HALLOWED_HP_MULT = 1.15;
 const HALLOWED_ATTACK_MULT = 1.10;
 
+const regionalCache = new Map<number,{until:number,rows:any[]}>();
+async function regionalCandidates(regionId:number) {
+ const cached=regionalCache.get(regionId);
+ if(cached && cached.until>Date.now()) return cached.rows;
+ const [rows]:any=await db.query(`SELECT c.*, c.image AS img, csr.spawn_weight AS regional_weight FROM creature_spawn_regions csr JOIN creatures c ON c.id=csr.creature_id WHERE csr.region_id=? AND csr.enabled=1 AND csr.spawn_weight>0 AND c.spawn_context IN ('world','both')`,[regionId]);
+ regionalCache.set(regionId,{until:Date.now()+60000,rows});return rows;
+}
 export async function trySpawnEnemy(
   playerId: number,
-  mapX: number,
-  mapY: number,
-  terrain: string
+  mapX: number | null,
+  mapY: number | null,
+  terrain: string,
+  regionId?: number
 ) {
   // 1) Do not spawn another creature while the player has an active encounter.
   const [[existing]]: any = await db.query(
@@ -30,7 +38,7 @@ export async function trySpawnEnemy(
   if (existing) return null;
 
   // 2) Load the region's level range from the player's current tile.
-  const [[tile]]: any = await db.query(
+  const [[tile]]: any = regionId ? await db.query("SELECT level_min,level_max FROM regions WHERE id=?",[regionId]) : await db.query(
     `
     SELECT
       COALESCE(r.level_min, 1) AS level_min,
@@ -66,7 +74,7 @@ export async function trySpawnEnemy(
   //
   // Player level does not exclude creatures. It only slightly influences
   // their final spawn weight below.
-const [candidates]: any = await db.query(
+const [candidates]: any = regionId ? [await regionalCandidates(regionId)] : await db.query(
   `
     SELECT
       c.*,
@@ -144,7 +152,7 @@ function getLevelWeight(creatureLevel: number) {
 const QUEST_SPAWN_MULTIPLIER = 1.5;
 
 const weightedCandidates = candidates.map((creature: any) => {
-  const rawSpawnChance = Number(creature.base_spawn_chance);
+  const rawSpawnChance = Number(creature.regional_weight ?? creature.base_spawn_chance);
 
   const baseWeight =
     Number.isFinite(rawSpawnChance) && rawSpawnChance > 0
@@ -230,8 +238,8 @@ const weightedCandidates = candidates.map((creature: any) => {
   await db.query(
     `
     INSERT INTO player_creatures
-      (player_id, creature_id, affix_id, hp, map_x, map_y, seasonal_variant)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+      (player_id, creature_id, affix_id, hp, map_x, map_y, seasonal_variant, world_region_id)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `,
     [
       playerId,
@@ -240,7 +248,7 @@ const weightedCandidates = candidates.map((creature: any) => {
       spawnedHp,
       mapX,
       mapY,
-      isHallowed ? 'HALLOWED' : null
+      isHallowed ? 'HALLOWED' : null, regionId ?? null
     ]
   );
 

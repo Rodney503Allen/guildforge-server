@@ -75,122 +75,29 @@ export async function getEquippedCombatPotions(playerId: number) {
   };
 }
 
-export async function useEquippedCombatPotion(
-  playerId: number,
-  slot: CombatPotionSlot,
-) {
-  const column = slot === "health"
-    ? "equip_potion_hp_inventory_id"
-    : "equip_potion_sp_inventory_id";
-
-  const [[equipped]]: any = await db.query(
-    `SELECT ${column} AS inventoryId FROM players WHERE id = ?`,
-    [playerId],
-  );
-  const inventoryId = Number(equipped?.inventoryId);
-  if (!Number.isInteger(inventoryId) || inventoryId <= 0) {
-    return { ok: false, status: 400, error: "No potion equipped." };
-  }
-
-  const [[item]]: any = await db.query(
-    `SELECT
-       inv.quantity,
-       i.name,
-       i.type,
-       i.is_combat,
-       i.effect_target,
-       i.effect_value
-     FROM inventory inv
-     JOIN items i ON i.id = inv.item_id
-     WHERE inv.inventory_id = ?
-       AND inv.player_id = ?
-     LIMIT 1`,
-    [inventoryId, playerId],
-  );
-
-  const expectedTarget = slot === "health" ? "hp" : "sp";
-  if (
-    !item ||
-    Number(item.quantity) <= 0 ||
-    String(item.type) !== "potion" ||
-    Number(item.is_combat) !== 1 ||
-    String(item.effect_target).toLowerCase() !== expectedTarget
-  ) {
-    await db.query(`UPDATE players SET ${column} = NULL WHERE id = ?`, [playerId]);
-    return { ok: false, status: 400, error: "The equipped potion is unavailable." };
-  }
-
-  const remainingMs = getPotionCooldownRemainingMs(playerId, slot);
-  if (remainingMs > 0) {
-    return { ok: false, status: 429, error: "cooldown", remainingMs };
-  }
-
-  const stats = await getFinalPlayerStats(playerId);
-  if (!stats) {
-    return { ok: false, status: 404, error: "Player not found." };
-  }
-
-  let hp = Number(stats.hpoints ?? 0);
-  let sp = Number(stats.spoints ?? 0);
-  const maxHp = Math.max(1, Number(stats.maxhp ?? 1));
-  const maxSp = Math.max(0, Number(stats.maxspoints ?? 0));
-  const amount = Math.max(0, Number(item.effect_value) || 0);
-
-  if (slot === "health" && hp >= maxHp) {
-    return { ok: false, status: 400, error: "Your HP is already full." };
-  }
-  if (slot === "mana" && sp >= maxSp) {
-    return { ok: false, status: 400, error: "Your SP is already full." };
-  }
-
-  const before = slot === "health" ? hp : sp;
-  if (slot === "health") hp = Math.min(maxHp, hp + amount);
-  else sp = Math.min(maxSp, sp + amount);
-  const restored = (slot === "health" ? hp : sp) - before;
-
-  startPotionCooldown(playerId, slot);
-
-  await db.query(
-    slot === "health"
-      ? `UPDATE players SET hpoints = ? WHERE id = ?`
-      : `UPDATE players SET spoints = ? WHERE id = ?`,
-    [slot === "health" ? hp : sp, playerId],
-  );
-  await db.query(
-    `UPDATE inventory
-     SET quantity = GREATEST(0, quantity - 1)
-     WHERE inventory_id = ? AND player_id = ?`,
-    [inventoryId, playerId],
-  );
-  await db.query(
-    `DELETE FROM inventory
-     WHERE inventory_id = ? AND player_id = ? AND quantity <= 0`,
-    [inventoryId, playerId],
-  );
-
-  const [[after]]: any = await db.query(
-    `SELECT quantity FROM inventory WHERE inventory_id = ? AND player_id = ?`,
-    [inventoryId, playerId],
-  );
-  const depleted = !after || Number(after.quantity) <= 0;
-  if (depleted) {
-    await db.query(`UPDATE players SET ${column} = NULL WHERE id = ?`, [playerId]);
-  }
-
-  emitPlayerStatePatch(playerId, {
-    hpoints: hp,
-    maxhp: maxHp,
-    spoints: sp,
-    maxspoints: maxSp,
-  });
-
-  return {
-    ok: true,
-    log: `🧪 ${stats.name ?? "Adventurer"} used ${item.name} and restored ${restored} ${slot === "health" ? "HP" : "SP"}.`,
-    playerHP: hp,
-    playerSP: sp,
-    restored,
-    depleted,
-    cooldownMs: 20_000,
-  };
+export async function useEquippedCombatPotion(playerId: number, slot: CombatPotionSlot) {
+  const column = slot === "health" ? "equip_potion_hp_inventory_id" : "equip_potion_sp_inventory_id";
+  const conn = await db.getConnection();
+  try {
+    const stats = await getFinalPlayerStats(playerId);
+    if (!stats) return {ok:false,status:404,error:"Player not found"};
+    await conn.beginTransaction();
+    const [[p]]:any = await conn.query(`SELECT hpoints,spoints,${column} AS inventoryId FROM players WHERE id=? FOR UPDATE`,[playerId]);
+    const fail = async (error:string,status=400) => {await conn.rollback();return {ok:false,status,error};};
+    if (!p || Number(p.hpoints)<=0) return await fail("Cannot use potion while defeated");
+    if (getPotionCooldownRemainingMs(playerId,slot)>0) return await fail("cooldown",429);
+    const [[item]]:any=await conn.query(`SELECT inv.quantity,i.name,i.effect_value,i.effect_target,i.type,i.is_combat FROM inventory inv JOIN items i ON i.id=inv.item_id WHERE inv.inventory_id=? AND inv.player_id=? FOR UPDATE`,[p.inventoryId,playerId]);
+    if(!item||Number(item.quantity)<=0||item.type!=="potion"||Number(item.is_combat)!==1||item.effect_target!==(slot==="health"?"hp":"sp"))return await fail("No valid potion equipped");
+    const hp=Number(p.hpoints),sp=Number(p.spoints),maxHp=Number(stats.maxhp),maxSp=Number(stats.maxspoints),amount=Math.max(0,Number(item.effect_value)||0);
+    const nextHp=slot==="health"?Math.min(maxHp,hp+amount):hp,nextSp=slot==="mana"?Math.min(maxSp,sp+amount):sp;
+    const restored=slot==="health"?nextHp-hp:nextSp-sp;
+    if(restored<=0)return await fail("Resource already full");
+    await conn.query("UPDATE players SET hpoints=?,spoints=? WHERE id=?",[nextHp,nextSp,playerId]);
+    const depleted=Number(item.quantity)===1;
+    if(depleted){await conn.query(`UPDATE players SET ${column}=NULL WHERE id=?`,[playerId]);await conn.query("DELETE FROM inventory WHERE inventory_id=? AND player_id=?",[p.inventoryId,playerId]);}
+    else await conn.query("UPDATE inventory SET quantity=quantity-1 WHERE inventory_id=? AND player_id=?",[p.inventoryId,playerId]);
+    await conn.commit();startPotionCooldown(playerId,slot);
+    emitPlayerStatePatch(playerId,{hpoints:nextHp,maxhp:maxHp,spoints:nextSp,maxspoints:maxSp});
+    return {ok:true,log:`Used ${item.name} and restored ${restored}`,playerHP:nextHp,playerSP:nextSp,restored,depleted,cooldownMs:20_000};
+  } catch(e){await conn.rollback();throw e;} finally{conn.release();}
 }

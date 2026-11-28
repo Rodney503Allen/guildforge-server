@@ -3,6 +3,7 @@ import { db } from "./db";
 import { getFavorStatus } from "./services/sanctuaryFavorService";
 import { randomBytes, timingSafeEqual } from "crypto";
 
+import {resetSanctuary} from "./sanctuaryRespecService";
 const router = Router();
 type Kind = "stat" | "skill";
 const STATS = ["attack", "defense", "agility", "vitality", "intellect"] as const;
@@ -72,74 +73,6 @@ router.post("/respec", async (req: any, res) => {
   if (!validToken(req)) return res.status(403).json({error:"Invalid session token. Refresh the Sanctuary."});
   const kind = req.body?.kind as Kind;
   if (kind !== "stat" && kind !== "skill") return res.status(400).json({error:"Invalid respec type."});
-  const conn = await db.getConnection();
-  try {
-    await conn.beginTransaction();
-    const [[player]]: any = await conn.query(
-      `SELECT p.*, c.attack AS base_attack, c.defense AS base_defense,
-       c.agility AS base_agility, c.vitality AS base_vitality, c.intellect AS base_intellect
-       FROM players p JOIN classes c ON c.id=p.class_id WHERE p.id=? FOR UPDATE`, [pid]);
-    if (!player) throw new Error("PLAYER_NOT_FOUND");
-    const [[standing]]: any = await conn.query(
-      "SELECT divinity FROM sanctuary_reputation WHERE player_id=?", [pid]);
-    const [[disciple]]: any = await conn.query(
-      "SELECT min_divinity FROM sanctuary_ranks WHERE rank_level=3");
-    if (Number(standing?.divinity || 0) < Number(disciple?.min_divinity ?? Infinity))
-      throw new Error("DISCIPLE_REQUIRED");
-    if (Number(player.hpoints) <= 0) throw new Error("CANNOT_RESPEC_DEAD");
-    const row = await getRow(conn, pid);
-    const freeKey = kind === "stat" ? "free_stat_used" : "free_skill_used";
-    const countKey = kind === "stat" ? "paid_stat_count" : "paid_skill_count";
-    const isFree = !Number(row[freeKey]);
-    const price = isFree ? 0 : costFor(Number(row[countKey]));
-    if (Number(player.gold) < price) throw new Error("INSUFFICIENT_GOLD");
-
-    let refunded = 0;
-    if (kind === "stat") {
-      const earned = Math.max(0, (Number(player.level)-1)*5);
-      const unspent = Number(player.stat_points);
-      refunded = earned - unspent;
-      if (refunded < 0) throw new Error("INVALID_STAT_BALANCE");
-      const allocated = STATS.reduce((sum, s) => sum + Number(player[s]) - Number(player["base_"+s]), 0);
-      // Fail closed if permanent stat bonuses or historical allocations make a safe reset impossible.
-      if (allocated !== refunded || STATS.some(s => Number(player[s]) < Number(player["base_"+s])))
-        throw new Error("STAT_ALLOCATION_MISMATCH");
-      if (refunded === 0) throw new Error("NOTHING_TO_RESET");
-      await conn.query(
-        `UPDATE players SET attack=?, defense=?, agility=?, vitality=?, intellect=?,
-         stat_points=?, gold=gold-? WHERE id=?`,
-        [...STATS.map(s => Number(player["base_"+s])), earned, price, pid]);
-    } else {
-      refunded = await skillSpend(conn, pid);
-      if (refunded <= 0) throw new Error("NOTHING_TO_RESET");
-      // Refund actual expenditures so earned bonus points are preserved.
-      await conn.query("DELETE FROM player_equipped_spells WHERE player_id=?", [pid]);
-      await conn.query("DELETE FROM player_spell_talents WHERE player_id=?", [pid]);
-      await conn.query("DELETE FROM player_spells WHERE player_id=?", [pid]);
-      await conn.query("UPDATE players SET skill_points=skill_points+?, gold=gold-? WHERE id=?",
-        [refunded, price, pid]);
-    }
-    await conn.query(
-      `UPDATE sanctuary_respecs SET ${freeKey}=1, ${countKey}=${countKey}+? WHERE player_id=?`,
-      [isFree ? 0 : 1, pid]);
-    await conn.commit();
-    return res.json({success:true,kind,refunded,paid:price});
-  } catch (err) {
-    await conn.rollback();
-    const code = err instanceof Error ? err.message : "RESET_FAILED";
-    const errors: Record<string,string> = {
-      PLAYER_NOT_FOUND:"Character not found.",
-      DISCIPLE_REQUIRED:"Disciple rank is required.",
-      CANNOT_RESPEC_DEAD:"You cannot respecialize while dead.",
-      INSUFFICIENT_GOLD:"Not enough gold.",
-      INVALID_STAT_BALANCE:"Attribute points are inconsistent with character level.",
-      STAT_ALLOCATION_MISMATCH:"Your attributes include untracked bonuses or older allocations. Reset blocked to protect your stats.",
-      NOTHING_TO_RESET:"You have no allocated points to reset.",
-      INVALID_SPELL_RANK:"Invalid spell rank data.",
-      MISSING_RANK_DEFINITION:"Missing spell rank cost data."
-    };
-    if (!errors[code]) console.error("[sanctuary respec]",err);
-    return res.status(400).json({error:errors[code] || "Respec failed."});
-  } finally { conn.release(); }
+  try { return res.json(await resetSanctuary(pid,kind)); } catch(e:any) { return res.status(400).json({error:e.message}); }
 });
 export default router;

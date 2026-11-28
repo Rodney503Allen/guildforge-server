@@ -1,0 +1,135 @@
+{
+  "ore-iron": {
+    "name": "Iron Vein",
+    "width": 80,
+    "empty": "ore-iron_depleted",
+    "emptyWidth": 80,
+    "respawn": 60000
+  },
+  "ore-coal": {
+    "name": "Coal Deposit",
+    "width": 80,
+    "empty": "ore-coal_depleted",
+    "emptyWidth": 80,
+    "respawn": 60000
+  },
+  "ore-cobalt": {
+    "name": "Cobalt Ore Node",
+    "width": 80,
+    "empty": "ore-cobalt_depleted",
+    "emptyWidth": 80,
+    "respawn": 60000
+  },
+  "ore-mithril": {
+    "name": "Mithril Ore Node",
+    "width": 80,
+    "empty": "ore-mithril_depleted",
+    "emptyWidth": 80,
+    "respawn": 60000
+  },
+  "ore-glacium": {
+    "name": "Glacium Ore Node",
+    "width": 80,
+    "empty": "ore-glacium_depleted",
+    "emptyWidth": 80,
+    "respawn": 60000
+  },
+  "ore-adamantite": {
+    "name": "Adamantite Ore Node",
+    "width": 80,
+    "empty": "ore-adamantite_depleted",
+    "emptyWidth": 80,
+    "respawn": 60000
+  },
+  "tree-oak": {
+    "name": "Oak Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "tree-oak-gold": {
+    "name": "Oak Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "tree-oak-wide": {
+    "name": "Oak Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "tree-autumn": {
+    "name": "Oak Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "tree-dead": {
+    "name": "Oak Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "tree-pine": {
+    "name": "Pine Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "tree-snow-pine": {
+    "name": "Frostpine Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "tree-willow": {
+    "name": "Ashwood Log Node",
+    "width": 150,
+    "empty": "nature-stump",
+    "emptyWidth": 42,
+    "respawn": 60000
+  },
+  "herb-ironroot": {
+    "name": "Ironroot Node",
+    "width": 42,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 30000
+  },
+  "herb-sunleaf": {
+    "name": "Sunleaf Node",
+    "width": 42,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 30000
+  },
+  "herb-moonbell": {
+    "name": "Moonbell Node",
+    "width": 42,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 30000
+  },
+  "herb-spiritmoss": {
+    "name": "Spiritmoss Node",
+    "width": 42,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 30000
+  },
+  "herb-frostbloom": {
+    "name": "Frostbloom Node",
+    "width": 42,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 30000
+  }
+}

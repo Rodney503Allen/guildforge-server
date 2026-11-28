@@ -1,0 +1,32 @@
+/* Character window: original Guildforge palette, scoped to C. */
+.gf-fixed-panel[data-menu=c]{width:min(430px,calc(100vw - 32px));max-height:calc(100vh - var(--gf-character-top,210px) - 16px)}
+.gf-fixed-panel[data-menu=c] .gf-native-window{min-height:0;overflow:auto;padding:12px;}
+.gf-fixed-panel[data-menu=c] .gf-char-top{display:flex;align-items:center;gap:12px;padding:10px;background:var(--gf-surface);border:1px solid var(--gf-iron);}
+.gf-fixed-panel[data-menu=c] .gf-char-top .gf-portrait{width:76px;height:76px;object-fit:cover;border:1px solid var(--gf-gold);border-radius:4px;}
+.gf-fixed-panel[data-menu=c] .gf-character-info{display:grid;gap:3px;min-width:0;}
+.gf-fixed-panel[data-menu=c] .gf-character-info strong{font:700 18px var(--gf-heading);color:var(--gf-bone);overflow-wrap:anywhere;}
+.gf-fixed-panel[data-menu=c] .gf-character-info span{font:11px var(--gf-body);color:var(--gf-muted);}
+.gf-fixed-panel[data-menu=c] .gf-sheet{display:grid;grid-template-columns:1fr;gap:10px;}
+.gf-fixed-panel[data-menu=c] .gf-sheet section{padding:10px;border:1px solid var(--gf-iron);background:var(--gf-panel2);min-width:0;}
+.gf-fixed-panel[data-menu=c] h3{font:700 14px var(--gf-heading);color:var(--gf-bone);margin:0 0 8px;padding-bottom:6px;border-bottom:1px solid var(--gf-iron);}
+ .gf-fixed-panel[data-menu=c] .gf-gear{display:grid;grid-template-columns:repeat(4,minmax(0,52px));grid-template-rows:repeat(2,52px);justify-content:center;gap:6px;}
+.gf-fixed-panel[data-menu=c] .gf-stats-box{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px;}
+.gf-fixed-panel[data-menu=c] .gf-combat-stats{min-width:0;border-left:1px solid var(--gf-iron);padding-left:10px;}
+.gf-fixed-panel[data-menu=c] .gf-attributes{min-width:0;}
+.gf-fixed-panel[data-menu=c] .gf-combat-stats .gf-stat{grid-template-columns:minmax(0,1fr) auto;}
+.gf-fixed-panel[data-menu=c] .gf-stat span{overflow-wrap:anywhere;}
+.gf-fixed-panel[data-menu=c] .gf-char-message:empty{display:none;}
+.gf-fixed-panel[data-menu=c] .gf-char-top{margin-bottom:8px;}
+@media(max-width:420px){.gf-fixed-panel[data-menu=c] .gf-stats-box{grid-template-columns:1fr}.gf-fixed-panel[data-menu=c] .gf-combat-stats{border-left:0;padding-left:0;}}
+.gf-fixed-panel[data-menu=c] .gf-stat{display:grid;grid-template-columns:minmax(0,1fr) auto 26px;align-items:center;gap:8px;min-height:28px;border-bottom:1px solid #ffffff0b;padding:3px 0;font:12px var(--gf-body);}
+.gf-fixed-panel[data-menu=c] .gf-stat span{color:var(--gf-muted);text-transform:capitalize;}.gf-fixed-panel[data-menu=c] .gf-stat strong{color:var(--gf-ink);font-variant-numeric:tabular-nums;}.gf-fixed-panel[data-menu=c] .gf-stat button{height:24px;color:var(--gf-gold);}.gf-fixed-panel[data-menu=c] .gf-sheet p{margin:4px 0;color:var(--gf-muted);font-size:11px;}.gf-fixed-panel[data-menu=c] .gf-stat+h3{margin-top:12px;}
+/* Override legacy paperdoll and two-column sheet rules. */
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-sheet{display:flex!important;flex-direction:column!important;align-items:stretch!important;gap:8px!important;}
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-sheet>section{width:100%!important;min-width:0!important;min-height:0!important;}
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-gear{display:grid!important;grid-template-columns:repeat(4,minmax(0,52px))!important;grid-template-rows:repeat(2,52px)!important;grid-auto-flow:row!important;gap:6px!important;justify-content:center!important;height:auto!important;min-height:0!important;}
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-gear>.gf-item{grid-column:auto!important;grid-row:auto!important;width:52px!important;height:52px!important;margin:0!important;}
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-stats-box{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;align-items:start!important;gap:10px!important;}
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-stat span{overflow-wrap:normal!important;word-break:normal!important;white-space:normal!important;}
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-stat{gap:5px!important;grid-template-columns:minmax(0,1fr) auto 26px!important;}
+.gf-fixed-panel[data-menu=c] .gf-native-window .gf-combat-stats .gf-stat{grid-template-columns:minmax(0,1fr) auto!important;}
+@media(max-width:420px){.gf-fixed-panel[data-menu=c] .gf-native-window .gf-stats-box{grid-template-columns:1fr!important;}}

@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-tall","x":25795,"y":55175,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"nature-branch","x":26140,"y":54401,"radius":23,"brush":"hard","softness":0.66,"solid":false},{"kind":"object","type":"nature-roots","x":26226,"y":55180,"radius":23,"brush":"hard","softness":0.66,"solid":false}],"terrain":true}

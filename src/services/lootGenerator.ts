@@ -1008,3 +1008,74 @@ export async function savePreRolledLootFromBaseItem(args: {
 
   return saved;
 }
+
+export async function rollWorldEquipment(creature: Creature, lootMult=1, forceDrop=false): Promise<GeneratedItem|null> {
+  const gearDropChance = Math.min(
+    1,
+    forceDrop ? 1 : getGearDropChance(creature) * lootMult
+  );
+  if (!rollChance(gearDropChance)) {
+    return null;
+  }
+
+  const itemLevel = pickItemLevel(creature);
+  const availableCategories = await getAvailableCategories(itemLevel);
+
+  const filteredWeights = CATEGORY_WEIGHTS.filter((c) =>
+    availableCategories.includes(c.key)
+  );
+
+  if (!filteredWeights.length) {
+    return null;
+  }
+
+  const category = rollWeighted(filteredWeights);
+  const slot = rollWeighted(
+    SLOT_WEIGHTS_BY_CATEGORY[category] || [{ key: "chest", weight: 100 }]
+  );
+  const rarity = rollRarity(creature);
+
+
+  let base = await pickItemBase({
+    itemLevel,
+    category,
+    slot,
+  });
+
+  if (!base) {
+    for (const c of filteredWeights) {
+      for (const sl of SLOT_WEIGHTS_BY_CATEGORY[c.key] || []) {
+        base = await pickItemBase({itemLevel, category:c.key, slot:sl.key});
+        if (base) break;
+      }
+      if (base) break;
+    }
+    if (!base) return null;
+  }
+
+  // Relics are a separate roll and never dilute the normal rarity weights.
+  // No relic definition on this base means ordinary loot proceeds unchanged.
+  const relicItem = rollChance(RELIC_CHANCE_PER_GEAR_DROP)
+    ? await buildRelicItem(base, itemLevel, db)
+    : null;
+  if (relicItem) {
+    return relicItem;
+  }
+
+  const affixPool = await getEligibleAffixes({
+    base,
+    itemLevel,
+    rarity,
+  });
+
+  const affixes = rollAffixes(affixPool, rarity, base.armor_weight, itemLevel);
+
+  const item = buildFinalItem({
+    base,
+    itemLevel,
+    rarity,
+    affixes,
+  });
+
+return item;
+}

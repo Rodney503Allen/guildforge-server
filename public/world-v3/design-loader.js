@@ -1,0 +1,1 @@
+(()=>{const r=new XMLHttpRequest();r.open('GET','/world-v3/world-design.json',false);r.send();if(r.status!==200)throw Error('World design unavailable');globalThis.GFWorldDesign=JSON.parse(r.responseText)})();

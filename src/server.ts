@@ -11,8 +11,8 @@ import equipmentRoutes from "./equipment.routes";
 import guildRoutes from "./guild.routes";
 import worldRoutes from "./world.routes";
 import townRoutes from "./town.routes";
-import travelRoutes from "./travel.routes";
-import { isCaravanTraveling } from "./services/caravanService";
+
+import {mounted} from "./worldV3Caravans";
 import inventoryRoutes from "./inventory.routes";
 import chatRoutes from "./chat.routes";
 import characterRoutes from "./character.routes";
@@ -53,6 +53,9 @@ import {
 import tutorialRoutes from "./tutorial.routes";
 import playerCardRoutes from "./playerCard.routes";
 import sanctuaryRespecRoutes from "./sanctuaryRespec.routes";
+import worldV3Routes from "./worldV3.routes";
+
+import editorDraftRoutes from "./editorDraft.routes";
 
 const app = express();
 const server = createServer(app);
@@ -66,6 +69,7 @@ const PORT = Number(process.env.PORT) || 3000;
 // =======================
 // MIDDLEWARE
 // =======================
+app.use(editorDraftRoutes);
 app.use(express.static("public"));
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
@@ -77,32 +81,11 @@ const sessionMiddleware = session({
 });
 
 app.use(sessionMiddleware);
+app.use((req,res,next)=>{if(mounted(Number((req.session as any)?.playerId)) && !["GET","HEAD"].includes(req.method))return res.status(409).json({error:"Caravan traveling"});next();});
 initializeSocketServer(
   server,
   sessionMiddleware,
 );
-
-// Caravan travel lock, enforced server-side.
-app.use(async (req,res,next)=>{
-  const pid=Number((req.session as any)?.playerId);
-  if(!pid)return next();
-  const path=req.path.toLowerCase();
-  if (path.startsWith("/travel") || path.startsWith("/api/auth") ||
-      path.startsWith("/auth") || path==="/logout" ||
-      path==="/login.html" || path==="/api/test" ||
-      /\\.(css|js|png|jpg|jpeg|webp|svg|ico|woff2?|gif|mp3|ogg)$/i.test(path)) return next();
-  try {
-    if(!(await isCaravanTraveling(pid)))return next();
-    if(req.method==="GET" && (
-      path==="/town" || path==="/" || path==="/me" ||
-      path.startsWith("/character") || path.startsWith("/inventory") ||
-      path.startsWith("/journal") || path.startsWith("/chat") ||
-      path.startsWith("/statpanel") || path.startsWith("/api/player")
-    ))return next();
-    if(req.method==="GET" && !path.startsWith("/api") && !path.startsWith("/world")) return res.redirect("/town");
-    return res.status(409).json({error:"caravan_in_transit",message:"Your caravan has not arrived yet."});
-  }catch(e){console.error("caravan guard",e);return res.status(500).json({error:"caravan_check_failed"});}
-});
 
 // =======================
 // GLOBAL DEATH CHECK
@@ -168,9 +151,10 @@ app.use(playerRoutes);
 app.use("/trainer", trainerRoutes);
 app.use("/church", churchRoutes);
 app.use("/church", sanctuaryFavorRoutes);
+app.use(worldV3Routes);
 app.use(worldRoutes);
 app.use(townRoutes);
-app.use("/travel",travelRoutes);
+
 app.use(inventoryRoutes);
 app.use(chatRoutes);
 app.use(characterRoutes);
@@ -210,7 +194,7 @@ app.get("/", (req, res) => {
   const pid = (req.session as any).playerId;
   if (!pid) return res.redirect("/login.html");
 
-  return res.redirect("/town");
+  return res.redirect("/world/v3");
 });
 
 // =======================

@@ -192,6 +192,7 @@ async function loadTool(pid: number, invId: number | null, expectedType: string)
       i.icon,
       i.type,
       i.item_type,
+      i.rarity,
       i.description
     FROM inventory inv
     JOIN items i ON i.id = inv.item_id
@@ -843,6 +844,21 @@ router.get("/character", requireLogin, async (req, res) => {
   const inventoryUsed = await getUsedInventorySlots(pid);
   const inventoryCapacity = await getInventoryCapacity(pid);
 
+  if (req.query.format === "world-json") {
+    res.set("Cache-Control", "no-store");
+    const itemData = (item: any) => item ? { ...item, icon: resolveIcon(item.icon), tooltip: buildTooltipAttrs(item) } : null;
+    return res.json({
+      player: { name: p.name, class_name: p.class_name, level: p.level, gold: p.gold,
+        stat_points: p.stat_points, exper: p.exper, expToNext, hpoints: p.hpoints, maxhp: p.maxhp,
+        spoints: p.spoints, maxspoints: p.maxspoints, crit: p.crit, dodgeChance: p.dodgeChance,
+        lifesteal: p.lifesteal, critDamageMult: p.critDamageMult, damageReduction: p.damageReduction,
+        avatar: equippedAvatarUrl },
+      stats: statBreakdown, equipment: Object.fromEntries(Object.entries(equipped).map(([slot,item]) => [slot,itemData(item)])),
+      gatheringTools: Object.fromEntries(Object.entries({ mining: miningTool, herbalism: herbalismTool, woodcutting: woodcuttingTool }).map(([slot, tool]: [string, any]) => [slot, tool ? itemData({ ...tool, instance_id: Number(tool.inventoryId), quantity: Number(tool.qty), tool_slot: slot }) : null])),
+      inventory: normalizedInv.map(itemData), inventoryUsed, inventoryCapacity
+    });
+  }
+
   res.send(`
 <!DOCTYPE html>
 <html>
@@ -1360,7 +1376,7 @@ router.post("/character/stat", requireLogin, async (req, res) => {
     UPDATE players
     SET ${stat} = ${stat} + 1,
         stat_points = stat_points - 1
-    WHERE id=?
+    WHERE id=? AND stat_points > 0
   `, [pid]);
 
   const finalStats = await getFinalPlayerStats(pid);

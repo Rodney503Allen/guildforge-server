@@ -38,22 +38,8 @@ router.post("/login", async (req, res) => {
   // ✅ Store session
 (req.session as any).playerId = player.id;
 
-// ✅ Check where the player last was
-const [[location]]: any = await db.query(`
-  SELECT *
-  FROM locations
-  WHERE map_x = ? AND map_y = ?
-`, [player.map_x, player.map_y]);
-
-// ✅ Decide redirect
-let redirect = "/world";
-
-if (player.dead === 1 || player.hpoints <= 0) {
-  redirect = "/death";
-}
-else if (location) {
-  redirect = location.redirect_url || `/town`;
-}
+// Enter the seamless world unless the character is dead.
+const redirect = player.dead === 1 || player.hpoints <= 0 ? "/death" : "/world/v3";
 
 // ✅ Respond with redirect route
 res.json({ success: true, redirect });

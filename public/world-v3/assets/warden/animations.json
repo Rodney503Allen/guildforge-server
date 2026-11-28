@@ -1,0 +1,38 @@
+{
+  "idle": {
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "fps": 20,
+    "loop": true,
+    "scale": 1,
+    "offsetX": 0,
+    "offsetY": 0
+  },
+  "walk": {
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "fps": 20,
+    "loop": true,
+    "scale": 1.1,
+    "offsetX": 0,
+    "offsetY": 3
+  },
+  "run": {
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "fps": 30,
+    "loop": true,
+    "scale": 1,
+    "offsetX": 0,
+    "offsetY": 5
+  },
+  "attack": {
+    "frameWidth": 256,
+    "frameHeight": 256,
+    "fps": 30,
+    "loop": false,
+    "scale": 1.1,
+    "offsetX": 0,
+    "offsetY": 0
+  }
+}

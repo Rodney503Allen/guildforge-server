@@ -10,19 +10,19 @@ window.GFWorldEngine = (() => {
   // Optional production assets; missing files retain procedural art.
   const assets = new Map();
   const root = '/images/world-engine/';
-  let scene = null, frame = 0;
+  let scene = null, frame = 0, repaintQueued=false;
   function asset(name) {
     if (!assets.has(name)) {
       const img = new Image(); const entry = {img, ready:false}; assets.set(name,entry);
-      img.onload=()=>{entry.ready=true; if(scene) scene.dirty=true;};
+      img.onload=()=>{entry.ready=true; if(scene){scene.dirty=true;if(name.startsWith('terrain-')&&!repaintQueued){repaintQueued=true;requestAnimationFrame(()=>{repaintQueued=false;if(!scene?.grid.isConnected)return;const {grid,map,minX,minY,objects}=scene;grid.querySelectorAll('.gf-v2-terrain,.gf-v2-background-props').forEach(el=>el.remove());paint(grid,map,minX,minY,objects);});}}};
       img.src=root+name+'.png';
     }
     return assets.get(name);
   }
   function drawProp(g,p) {
-    const a=asset(p.tree?(p.snowy?'tree-snow':'tree-pine'):(p.snowy?'rock-snow':'rock'));
-    if(a.ready){const h=p.tree?p.h:p.h*2; const w=h*a.img.width/a.img.height; g.drawImage(a.img,p.x-w/2,p.y-h,w,h);}
-    else if(p.tree)tree(g,p.x,p.y,p.h,p.snowy);else rock(g,p.x,p.y,p.h,p.snowy);
+    const a=asset(p.name || (p.tree?(p.snowy?'tree-snow':'tree-pine'):(p.snowy?'rock-snow':'rock')));
+    if(a.ready){const h=p.name?p.h:(p.tree?p.h:p.h*2); const w=h*a.img.width/a.img.height; g.drawImage(a.img,p.x-w/2,p.y-h,w,h);}
+    else if(p.name && !p.tree && !p.name.startsWith('rock'))return;else if(p.tree)tree(g,p.x,p.y,p.h,p.snowy);else rock(g,p.x,p.y,p.h,p.snowy);
   }
   function blend(g,map,minX,minY) {
     const kind=(x,y)=>String(map[`${x},${y}`]?.terrain||'void').toLowerCase();
@@ -54,16 +54,23 @@ window.GFWorldEngine = (() => {
     }
   }
   function paint(grid,map,minX,minY,objects){if(!enabled)return;const canvas=document.createElement('canvas');canvas.className='gf-v2-terrain';canvas.width=canvas.height=S*11;canvas.setAttribute('aria-hidden','true');const g=canvas.getContext('2d');if(!g)return;const props=[];const natural=new Set(Object.keys(palette));const tiles=grid.querySelectorAll(':scope > .tile');
-    for(let r=0;r<11;r++)for(let c=0;c<11;c++){const x=minX+c,y=minY+r,key=`${x},${y}`,t=map[key],kind=String(t?.terrain||'void').toLowerCase(),px=c*S,py=r*S,random=rng(x,y);const special=(objects.get(key)||[]).some(o=>String(o.tile_visual_type).toLowerCase()==='replace'&&o.tile_sprite);const tile=tiles[r*11+c];if(!natural.has(kind)||special)continue;tile?.classList.add('gf-v2-natural');let colors=palette[kind];if(kind==='road'){const nearby=[[0,-1],[0,1],[-1,0],[1,0]].map(([dx,dy])=>String(map[`${x+dx},${y+dy}`]?.terrain||'').toLowerCase()).find(k=>['plains','forest','snow','snow_forest','swamp','mountain'].includes(k));colors=palette[nearby]||palette.plains;}g.fillStyle=colors[0];g.fillRect(px,py,S,S);const ground=asset('terrain-'+kind);if(ground.ready)g.drawImage(ground.img,px,py,S,S);for(let i=0;i<36;i++){let a=px+random()*S,b=py+random()*S;ellipse(g,a,b,2+random()*8,1+random()*3,colors[1]+'55');}if(kind==='water'||kind==='void'||kind==='road')continue;let snowy=kind.startsWith('snow');for(let i=0;i<(kind.includes('forest')?3:1);i++){let a=px+12+random()*72,b=py+12+random()*72;if(kind.includes('forest')||((kind==='snow'||kind==='plains')&&random()<.22))props.push({x:a,y:b,h:48+random()*48,snowy,tree:true});else if(kind==='mountain'||random()<.32)props.push({x:a,y:b,h:9+random()*14,snowy});}}
+    for(let r=0;r<11;r++)for(let c=0;c<11;c++){const x=minX+c,y=minY+r,key=`${x},${y}`,t=map[key],kind=String(t?.terrain||'void').toLowerCase(),px=c*S,py=r*S,random=rng(x,y);const special=(objects.get(key)||[]).some(o=>String(o.tile_visual_type).toLowerCase()==='replace'&&o.tile_sprite);const tile=tiles[r*11+c];if(!natural.has(kind)||special)continue;tile?.classList.add('gf-v2-natural');let colors=palette[kind];if(kind==='road'){const nearby=[[0,-1],[0,1],[-1,0],[1,0]].map(([dx,dy])=>String(map[`${x+dx},${y+dy}`]?.terrain||'').toLowerCase()).find(k=>['plains','forest','snow','snow_forest','swamp','mountain'].includes(k));colors=palette[nearby]||palette.plains;}g.fillStyle=colors[0];g.fillRect(px,py,S,S);const ground=asset('terrain-'+(kind==='road'?'plains':kind));if(ground.ready)g.drawImage(ground.img,px,py,S,S);for(let i=0;i<(ground.ready?0:36);i++){let a=px+random()*S,b=py+random()*S;ellipse(g,a,b,2+random()*8,1+random()*3,colors[1]+'55');}if(kind==='water'||kind==='void'||kind==='road')continue;let snowy=kind.startsWith('snow');for(let i=0;i<(kind.includes('forest')?3:1);i++){let a=px+12+random()*72,b=py+12+random()*72;if(kind.includes('forest')||((kind==='snow'||kind==='plains')&&random()<.22))props.push({x:a,y:b,h:48+random()*48,snowy,tree:true,name:kind==='plains'?(random()<.65?'tree-oak':'tree-oak-small'):undefined});else if(kind==='mountain'||random()<.32)props.push({x:a,y:b,h:9+random()*14,snowy,name:kind==='plains'?['rock','rock-boulder','rock-small','rock-moss'][Math.floor(random()*4)]:undefined});}}
+    // Deterministic lowland ground cover; decorative only.
+    for(let r=0;r<11;r++)for(let c=0;c<11;c++){
+      const x=minX+c,y=minY+r,key=`${x},${y}`;
+      if(String(map[key]?.terrain).toLowerCase()!=='plains'||(objects.get(key)||[]).length)continue;
+      const rand=rng(x+917,y-381);
+      for(let i=0;i<2;i++)if(rand()<.65){const name=['bush','bush-berry','flowers','tall-grass','log-fallen','stump'][Math.floor(rand()*6)];props.push({x:c*S+15+rand()*66,y:r*S+15+rand()*66,h:12+rand()*14,name});}
+    }
     blend(g,map,minX,minY);
     // Road strips connect cardinal neighbours; server coordinates remain unchanged.
-    for(let r=0;r<11;r++)for(let c=0;c<11;c++){let x=minX+c,y=minY+r;if(String(map[`${x},${y}`]?.terrain).toLowerCase()!=='road')continue;let a=c*S+S/2,b=r*S+S/2;ellipse(g,a,b,24,24,'#b6a185');g.lineCap='round';for(const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]){if(!['road','town','dungeon'].includes(String(map[`${x+dx},${y+dy}`]?.terrain).toLowerCase()))continue;for(const [width,color] of [[54,'#766c55'],[44,'#b6a185'],[22,'#c3b091']]){g.strokeStyle=color;g.lineWidth=width;g.beginPath();g.moveTo(a,b);g.lineTo(a+dx*S/2,b+dy*S/2);g.stroke();}}}
+    for(let r=0;r<11;r++)for(let c=0;c<11;c++){let x=minX+c,y=minY+r;if(String(map[`${x},${y}`]?.terrain).toLowerCase()!=='road')continue;let a=c*S+S/2,b=r*S+S/2;const dirt=asset('terrain-dirt');const roadFill=dirt.ready?g.createPattern(dirt.img,'repeat'):'#817058';ellipse(g,a,b,24,24,roadFill);g.lineCap='round';for(const [dx,dy] of [[0,-1],[0,1],[-1,0],[1,0]]){if(!['road','town','dungeon'].includes(String(map[`${x+dx},${y+dy}`]?.terrain).toLowerCase()))continue;for(const [width,color] of [[54,'#514b36'],[44,roadFill]]){g.strokeStyle=color;g.lineWidth=width;g.beginPath();g.moveTo(a,b);g.lineTo(a+dx*S/2,b+dy*S/2);g.stroke();}}}
     props.sort((a,b)=>a.y-b.y);grid.prepend(canvas);
     const viewport=grid.closest('.grid-viewport');if(!viewport)return;
     viewport.querySelector('.gf-v2-foreground')?.remove();
     const layer=cls=>{const c=document.createElement('canvas');c.className=cls;c.width=c.height=S*11;c.setAttribute('aria-hidden','true');return c;};
     const back=layer('gf-v2-background-props'),front=layer('gf-v2-foreground');grid.append(back);viewport.append(front);
-    scene={grid,props,back,front,viewport,index:-1,dirty:true};if(!frame)frame=requestAnimationFrame(tick);
+    scene={grid,map,minX,minY,objects,props,back,front,viewport,index:-1,dirty:true};if(!frame)frame=requestAnimationFrame(tick);
   }
   function character(sprite){if(!enabled||!sprite)return;const body=sprite.querySelector('.world-player-sprite__body');if(!body||body.querySelector('svg'))return;body.innerHTML=`<svg viewBox="0 0 64 80" xmlns="http://www.w3.org/2000/svg"><g stroke="#293139" stroke-linecap="round" stroke-linejoin="round"><path class="gf-v2-leg-a" d="M27 54 L24 70" stroke-width="8"/><path class="gf-v2-leg-b" d="M37 54 L40 70" stroke-width="8"/><path d="M22 28 L42 28 L47 57 L17 57Z" fill="#783e43" stroke-width="2"/><path d="M24 29 H40 V49 H24Z" fill="#b6b7ad" stroke-width="2"/><path d="M22 48 H42" stroke="#51483c" stroke-width="5"/><ellipse cx="32" cy="19" rx="10" ry="11" fill="#c6a382" stroke-width="2"/><path d="M21 18 L24 8 L37 7 L43 18Z" fill="#6c7d88" stroke-width="2"/><path d="M47 48 L57 24" stroke="#d5dbe0" stroke-width="4"/><ellipse cx="17" cy="40" rx="8" ry="12" fill="#536b79" stroke-width="2"/></g></svg>`;}
   return {enabled,paint,character};
