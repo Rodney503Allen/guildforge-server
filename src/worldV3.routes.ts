@@ -77,7 +77,7 @@ export function registerWorldV3Socket(socket:Socket){
    if(Math.hypot(x-p.x,y-p.y)>movementCredit+0.001)return reject('Speed limit');
    if(!geo.segmentValid(p.x,p.y,x,y))return reject('Blocked terrain');
    const moved=Math.hypot(x-p.x,y-p.y);
-   if(moved>0){movementCredit=Math.max(0,movementCredit-moved);p.x=x;p.y=y;p.at=now;p.regionId=geo.region(x,y).id;p.dirty=true;moveSpatial(pid,x,y);}
+   if(moved>0){movementCredit=Math.max(0,movementCredit-moved);p.x=x;p.y=y;p.at=now;p.regionId=geo.region(x,y).id;p.dirty=true;moveSpatial(pid,x,y,false,body?.sprinting===true);}
    ack({ok:true,accepted:true,x:p.x,y:p.y,regionId:p.regionId});
   }catch(e){console.error('World v3 movement',e);ack({ok:false,reason:'Movement unavailable'});}
  });
