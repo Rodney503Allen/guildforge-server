@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"world/scarecrow.png","x":53355,"y":57240,"radius":23,"brush":"soft","softness":0.57,"scale":0.94,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"foliage-bush","x":53410,"y":57244,"radius":23,"brush":"hard","softness":0.52,"scale":0.94,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

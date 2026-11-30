@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"tree-pine","x":44351,"y":56014,"radius":23,"brush":"soft","softness":0.69,"scale":2.6,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"herb-spiritmoss","x":44536,"y":56292,"radius":23,"brush":"hard","softness":0.52,"scale":2.4809925002700814,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

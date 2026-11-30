@@ -424,7 +424,7 @@ res.send(`
                 <div class="repRankRow frame-host">
                   <span class="frame-border sub" aria-hidden="true"></span>
                   <span>Acolyte</span>
-                  <small>Blessing of the Pilgrim; 5% discount on restoration services.</small>
+                  <small>Soul Recall; Blessing of the Pilgrim; 5% discount on restoration services.</small>
                 </div>
 
                 <div class="repRankRow frame-host">

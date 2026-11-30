@@ -14,26 +14,49 @@ type Drop={id:string,x:number,y:number,owner:number,eligible:number[],reservedUn
 const FORCE_EQUIPMENT_DROP = false;
 const LOOT_RESERVATION_MS=300000, LOOT_LIFETIME_MS=600000;
 const drops=new Map<string,Drop>();
-export async function dropWorldLoot(owner:number,creatureId:number,x:number,y:number,regionName?:string,onReward?:(xp:number,levelUp:boolean)=>void){
- const now=Date.now();
-
- try {const party=await getPlayerPartyId(owner);const eligible=[owner];if(party){const [rows]:any=await db.query('SELECT pm.player_id FROM party_members pm JOIN parties p ON p.id=pm.party_id WHERE pm.party_id=? AND p.status=\'active\'',[party]);for(const r of rows)eligible.push(Number(r.player_id));}
+// Rotation is independent of leadership and advances on allocation, not pickup.
+const rotations = new Map<number, {loot:number; xp:number; gold:number}>();
+function split(total:number, ids:number[], state:{xp:number;gold:number}, key:'xp'|'gold') {
+ const base=Math.floor(total/ids.length), extra=total%ids.length;
+ const result=ids.map((id,i)=>({id,qty:base+(((i-state[key]+ids.length)%ids.length)<extra?1:0)}));
+ state[key]=(state[key]+extra)%ids.length;
+ return result;
+}
+export async function dropWorldLoot(owner:number,creatureId:number,x:number,y:number,regionName?:string,onReward?:(xp:number,levelUp:boolean,playerId:number)=>void,nearbyIds?:readonly number[],spawnAreaId?:string){
+ try {
+ const party=await getPlayerPartyId(owner);
+ let eligible=nearbyIds===undefined||nearbyIds.includes(owner)?[owner]:[];
+ if(party){
+ const [rows]:any=await db.query("SELECT pm.player_id FROM party_members pm JOIN parties p ON p.id=pm.party_id WHERE pm.party_id=? AND p.status='active' ORDER BY pm.joined_at,pm.player_id",[party]);
+ eligible=[...new Set<number>(rows.map((r:any)=>Number(r.player_id)))].filter(id=>nearbyIds===undefined?id===owner:nearbyIds.includes(id));
+ }
+ if(!eligible.length)return;
  const [[creature]]:any=await db.query('SELECT id,name,level,rarity,exper FROM creatures WHERE id=?',[creatureId]);
- if(creature){
+ if(!creature)return;
  const [perks]:any=await db.query(`SELECT pd.effect_type,pd.effect_value,gp.level FROM guild_members gm JOIN guild_perks gp ON gp.guild_id=gm.guild_id JOIN perk_definitions pd ON pd.id=gp.perk_id WHERE gm.player_id=?`,[owner]);
  let xpMult=1,goldMult=1;for(const r of perks){const bonus=Number(r.effect_value)*Number(r.level)/100;if(r.effect_type==='exp_pct')xpMult+=bonus;if(r.effect_type==='gold_pct')goldMult+=bonus;}
+ const state=party?(rotations.get(party)??{loot:0,xp:0,gold:0}):{loot:0,xp:0,gold:0};
+ if(party)rotations.set(party,state);
+ state.xp%=eligible.length;state.gold%=eligible.length;
  const xp=Math.max(0,Math.floor(Number(creature.exper)*xpMult));
- try{const result=await grantExperience(owner,xp);onReward?.(xp,!!result.levelUp);}catch(e){console.error('[world-reward] experience',e);}
- try{await recordCreatureKill(owner,creatureId,null);}catch(e){console.error('[world-reward] bestiary',e);}
- try{await advanceQuestObjectives(owner,{type:'CREATURE_KILLED',creatureId,regionName:regionName??null,amount:1});}catch(e){console.error('[world-reward] quest',e);}
  const base=2+Number(creature.level)*1.15,min=Math.max(1,Math.floor(base*.85)),max=Math.max(min,Math.floor(base*1.15));
  const mult=({uncommon:1.15,rare:1.35,elite:1.75,boss:2.5} as Record<string,number>)[creature.rarity]??1;
  const qty=Math.max(0,Math.floor(Math.floor((min+Math.floor(Math.random()*(max-min+1)))*mult)*goldMult));
- if(qty){const d:Drop={id:randomUUID(),x:x+12,y:y+8,owner,eligible,reservedUntil:now+LOOT_RESERVATION_MS,expiresAt:now+LOOT_LIFETIME_MS,itemId:0,qty,name:'Gold',rarity:'gold',busy:false,gold:true};drops.set(d.id,d);}
- const gear=await rollWorldEquipment(creature,1,FORCE_EQUIPMENT_DROP);if(gear){const d:Drop={id:randomUUID(),x,y,owner,eligible,reservedUntil:now+LOOT_RESERVATION_MS,expiresAt:now+LOOT_LIFETIME_MS,itemId:0,qty:1,name:gear.name,rarity:gear.rarity,busy:false,gear,creatureId};drops.set(d.id,d);}else if(FORCE_EQUIPMENT_DROP)console.warn('No eligible equipment base for creature',creatureId,creature.level);}
- const items=await rollCreatureLoot(owner,creatureId);for(const [i,item] of items.entries()){const a=i*2.4;const d:Drop={id:randomUUID(),x:x+Math.cos(a)*Math.min(24,i*8),y:y+Math.sin(a)*Math.min(24,i*8),owner,eligible,reservedUntil:now+LOOT_RESERVATION_MS,expiresAt:now+LOOT_LIFETIME_MS,itemId:item.itemId,qty:item.qty,name:item.name||'Item',rarity:item.rarity||'common',busy:false};drops.set(d.id,d);}
+ const xpShares=split(xp,eligible,state,'xp'), goldShares=split(qty,eligible,state,'gold');
+ const reserve=(pid:number,fields:Pick<Drop,'x'|'y'|'itemId'|'qty'|'name'|'rarity'|'gear'|'creatureId'|'gold'>)=>{const now=Date.now();const d:Drop={...fields,id:randomUUID(),owner:pid,eligible:[pid],reservedUntil:now+LOOT_RESERVATION_MS,expiresAt:now+LOOT_LIFETIME_MS,busy:false};drops.set(d.id,d);};
+ const nextOwner=()=>{const id=eligible[state.loot%eligible.length];state.loot=(state.loot+1)%eligible.length;return id;};
+ for(const share of xpShares){
+ try{if(share.qty>0){const result=await grantExperience(share.id,share.qty);onReward?.(share.qty,!!result.levelUp,share.id);}}catch(e){console.error('[world-reward] experience',e);}
+ try{await recordCreatureKill(share.id,creatureId,null);}catch(e){console.error('[world-reward] bestiary',e);}
+ try{await advanceQuestObjectives(share.id,{type:'CREATURE_KILLED',creatureId,regionName:regionName??null,spawnAreaId,amount:1});}catch(e){console.error('[world-reward] quest',e);}
+ }
+ // Keep physical gold collection for solo play; party shares are credited directly.
+ for(const share of goldShares){if(!share.qty)continue;if(party&&eligible.length>1){try{await db.query('UPDATE players SET gold=gold+? WHERE id=?',[share.qty,share.id]);}catch(e){console.error('[world-reward] gold',e);}}else reserve(share.id,{x:x+12,y:y+8,itemId:0,qty:share.qty,name:'Gold',rarity:'gold',gold:true});}
+ const gear=await rollWorldEquipment(creature,1,FORCE_EQUIPMENT_DROP);if(gear)reserve(nextOwner(),{x,y,itemId:0,qty:1,name:gear.name,rarity:gear.rarity,gear,creatureId});else if(FORCE_EQUIPMENT_DROP)console.warn('No eligible equipment base for creature',creatureId,creature.level);
+ const items=await rollCreatureLoot(owner,creatureId);for(const [i,item] of items.entries()){const a=i*2.4;reserve(nextOwner(),{x:x+Math.cos(a)*Math.min(24,i*8),y:y+Math.sin(a)*Math.min(24,i*8),itemId:item.itemId,qty:item.qty,name:item.name||'Item',rarity:item.rarity||'common'});}
  }catch(e){console.error('[world-loot] generation failed',e);}
 }
+
 export function lootSnapshot(pid:number,x:number,y:number){const now=Date.now();return [...drops.values()].filter(d=>d.expiresAt>now&&Math.hypot(d.x-x,d.y-y)<=1536).map(d=>({id:d.id,x:d.x,y:d.y,name:d.name,qty:d.qty,rarity:d.rarity,reservedUntil:d.reservedUntil,expiresAt:d.expiresAt,allowed:now>=d.reservedUntil||d.eligible.includes(pid)}));}
 export async function pickupWorldLoot(pid:number,socket:Socket,id:unknown,position:()=>{x:number,y:number},valid:()=>boolean){
  const reply=(ok:boolean,message:string)=>socket.emit('world:v3:loot-result',{ok,message});if(typeof id!=='string'||id.length>64||!valid())return;const d=drops.get(id),now=Date.now(),p=position();if(!d||d.busy||d.expiresAt<=now)return reply(false,'Loot unavailable');if(now<d.reservedUntil&&!d.eligible.includes(pid))return reply(false,'Loot reserved');if(Math.hypot(d.x-p.x,d.y-p.y)>80)return reply(false,'Move closer to loot');d.busy=true;

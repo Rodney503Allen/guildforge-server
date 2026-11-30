@@ -22,19 +22,32 @@ for(const h of havens){const l=landmarks.find(l=>l.name===h.name);if(l)l.p=[h.x,
 function havenAt(x,y){return havens.find(h=>inside(x,y,h.polygon));}
 const startingSpawn=havens.find(h=>h.id==='port-haven')?.spawn;
 // Footprints are in world units, relative to the bottom-center sprite anchor.
+const assetCollisionDefinitions=typeof module!=='undefined'&&module.exports?(()=>{try{return JSON.parse(require('fs').readFileSync(require('path').join(__dirname,'assets/asset-definitions.json'),'utf8'));}catch(e){if(e.code==='ENOENT')return {};throw e;}})():(()=>{const r=new XMLHttpRequest();r.open('GET','/world-v3/assets/asset-definitions.json',false);r.send();return r.status===200?JSON.parse(r.responseText):{};})();
+const collisionAssetWidths={'haven-sanctuary': 150, 'haven-merchant': 145, 'haven-workshop': 150, 'haven-travel': 145, 'haven-hunt': 145, 'haven-tavern': 155, 'haven-tent': 100, 'haven-cart': 85, 'haven-fire': 55, 'haven-crates': 55, 'haven-barrels': 50, 'haven-signpost': 38,'tree-oak':150,'tree-oak-gold':150,'tree-autumn':150,'tree-dead':150,'tree-pine':150,'tree-snow-pine':150,'tree-willow':150,'tree-oak-wide':150,'rock-small':80,'rock-boulder':80,'rock-moss':80,'rock-moss-wide':80,'rock-spires':80,'rock-tall':80,'rock-cave':80,'rock-arch':80,'foliage-bush':42,'foliage-berry':42,'foliage-white-bush':42,'foliage-pink-bush':42,'foliage-fern':42,'foliage-grass':42,'foliage-reeds':42,'foliage-broadleaf':42,'foliage-purple':42,'foliage-yellow':42,'foliage-white':42,'foliage-mushrooms':42,'nature-stump':42,'nature-hollow-log':75,'nature-fallen-log':75,'nature-woodpile':75,'nature-stump-large':75,'rock-gray':75,'rock-pebble':75,'nature-branch':75,'nature-roots':75,'ruin-wall':75,'ruin-arch':75,'ruin-pillars':75};
 function objectFootprint(m){
+ const def=assetCollisionDefinitions[m.type||m.asset];
+ if(m.collisionMode==='disabled')return null;
+ if(def&&Array.isArray(def.polygons)){
+  if(!def.polygons.length)return null;
+  const t=m.type||m.asset,w=(m.width||collisionAssetWidths[t]||(/^ore-/.test(t)?80:/^herb-/.test(t)?42:115))*Math.max(.25,Math.min(4,Number(m.scale)||1));
+  const polygons=def.polygons.map(p=>p.map(([x,y])=>[m.x+x*w,m.y+y*w]));const pts=polygons.flat(),xs=pts.map(p=>p[0]),ys=pts.map(p=>p[1]),l=Math.min(...xs),r=Math.max(...xs),top=Math.min(...ys),b=Math.max(...ys);return {x:(l+r)/2,y:(top+b)/2,rx:(r-l)/2,ry:(b-top)/2,polygons};
+ }
+
  const t=m.type||m.asset||''; let rx,ry,dy;
+ const mode=m.collisionMode; const name=t.split('/').pop().replace(/\.[^.]+$/,'').toLowerCase().replace(/-/g,'_');
+ const walkable=/^(plowed_soil|seedlings|wheat_crops|ruined_crops|slime_tainted_soil|slime_globs|slime_puddle|slime_residue|dirt_patch|grass_clump|flower_bush|berry_bush|sunflowers|tall_weeds|small_rocks)$/.test(name)||/^(foliage|herb)[_-]/.test(name);
+ if(mode==='disabled'||(mode!=='enabled'&&(walkable||(mode!=='auto'&&m.solid===false))))return null;
  if(t.startsWith('tree-')) [rx,ry,dy]=[16,10,-12];
  else if(t.startsWith('ore-')) [rx,ry,dy]=[28,14,-10];
- else if(t==='rock-pebble'||t.startsWith('foliage-')||t.startsWith('herb-')||['nature-branch','nature-roots','haven-fire','haven-signpost'].includes(t)) return null;
+ else if(mode!=='enabled'&&(t==='rock-pebble'||t.startsWith('foliage-')||t.startsWith('herb-')||['nature-branch','nature-roots','haven-fire','haven-signpost'].includes(t))) return null;
  else if(t.startsWith('rock-')) [rx,ry,dy]=[t==='rock-small'?18:29,13,-10];
  else if(t.startsWith('ruin-')) [rx,ry,dy]=[30,15,-12];
  else if(t.startsWith('nature-')) [rx,ry,dy]=[t.includes('stump')?16:27,12,-8];
  else if(t.startsWith('haven-')) {const w=m.width||({'haven-cart':85,'haven-tent':100,'haven-crates':55,'haven-barrels':50}[t]||150);[rx,ry,dy]=[w*.38,w*.18,-w*.16];}
- else if(m.solid) [rx,ry,dy]=[23,23,0]; else return null;
- return {x:m.x,y:m.y+dy,rx,ry};
+ else if(mode==='enabled'||(mode!=='auto'&&m.solid)||/^(farmhouse|barn|hay_shed|water_well|windmill|hay_bales|round_hay_bale|farm_cart|produce_crates|scarecrow|wooden_fence|farm_gate|broken_fence|fence_post|barrel|vegetable_crate|grain_sacks|stone_cluster|tree_stump|rocks|mossy_rocks|fallen_log)$/.test(name)||/^(tree|rock|building|buildings|ruins)\//.test(t.replace(/^world\//,''))) [rx,ry,dy]=[23,23,0]; else return null;
+ const scale=Math.max(.25,Math.min(4,Number(m.scale)||1));return {x:m.x,y:m.y+dy*scale,rx:rx*scale,ry:ry*scale};
 }
-function footprintContains(f,x,y){return !!f&&((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<1;}
+function footprintContains(f,x,y){return !!f&&(f.polygons?f.polygons.some(p=>inside(x,y,p)):((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<1);}
 const marks=design.marks||[], buckets=new Map();
 function markPoints(m){return m.path?.length?m.path:[[m.x,m.y]];}
 function markBounds(m){const pts=markPoints(m),r=m.radius||0;let l=Infinity,t=Infinity,b=-Infinity,h=-Infinity;for(const [x,y] of pts){l=Math.min(l,x);t=Math.min(t,y);b=Math.max(b,x);h=Math.max(h,y);}return [l-r,t-r,b+r,h+r];}

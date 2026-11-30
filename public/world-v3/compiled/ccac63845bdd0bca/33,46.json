@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-moss","x":34185,"y":48104,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"foliage-bush","x":34005,"y":47804,"radius":23,"brush":"hard","softness":0.66,"solid":false},{"kind":"object","type":"nature-fallen-log","x":34526,"y":47460,"radius":23,"brush":"hard","softness":0.66,"solid":true}],"terrain":true}

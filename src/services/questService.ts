@@ -1,5 +1,6 @@
 // services/questService.ts
 import { db } from "../db";
+import { grantQuestItems, resolveQuestItems } from "./questRewardService";
 import { grantExperienceTx } from "./experienceService";
 
 export type QuestObjectiveType =
@@ -23,11 +24,11 @@ export type QuestObjectiveType =
 export type QuestEvent =
   | { type: "PUZZLE_SOLVED"; puzzleId: number; worldObjectId: number }
   | { type: "ESCORT_COMPLETED"; objectiveId: number }
-  | { type: "CREATURE_KILLED"; creatureId: number; regionName?: string | null; amount?: number }
+  | { type: "CREATURE_KILLED"; creatureId: number; regionName?: string | null; spawnAreaId?: string; amount?: number }
   | { type: "WORLD_OBJECT_INTERACTED"; worldObjectId: number; objectDefId?: number | null; regionName?: string | null; amount?: number }
   | { type: "WORLD_OBJECT_DESTROYED"; worldObjectId?: number | null; objectDefId?: number | null; regionName?: string | null; amount?: number }
   | { type: "REGION_ENTERED"; regionId?: number | null; regionName: string; amount?: number }
-  | { type: "LOCATION_REACHED"; x: number; y: number; regionName?: string | null; locationKey?: string | null; amount?: number }
+  | { type: "LOCATION_REACHED"; x: number; y: number; regionName?: string | null; locationKey?: string | null; seamless?: boolean; amount?: number }
   | { type: "ITEM_COLLECTED"; itemId: number; amount?: number; source?: string | null }
   | { type: "ITEM_USED"; itemId: number; amount?: number }
   | { type: "ITEM_CRAFTED"; itemId: number; amount?: number; professionId?: number | null }
@@ -94,6 +95,9 @@ export type QuestLogRow = {
   region_name: string | null;
   progress_count: number;
   is_complete: number;
+  reward_items_json?: any;
+  min_level?: number;
+  chain_id?: number | null;
   reward_gold: number;
   reward_xp: number;
   turn_in_location_id: number | null;
@@ -179,7 +183,8 @@ function objectiveMatchesEvent(o: any, event: QuestEvent): boolean {
       if (event.type !== "CREATURE_KILLED") return false;
       if (o.target_creature_id != null && Number(o.target_creature_id) !== Number(event.creatureId)) return false;
       if (o.region_name && !sameText(o.region_name, event.regionName)) return false;
-      return o.target_creature_id != null || !!o.region_name;
+      if (params.spawnAreaId != null && (typeof params.spawnAreaId !== "string" || !params.spawnAreaId || params.spawnAreaId !== event.spawnAreaId)) return false;
+      return o.target_creature_id != null || !!o.region_name || !!params.spawnAreaId;
 
     case "INTERACT":
       if (event.type !== "WORLD_OBJECT_INTERACTED") return false;
@@ -203,9 +208,14 @@ function objectiveMatchesEvent(o: any, event: QuestEvent): boolean {
       if (event.type !== "LOCATION_REACHED") return false;
       if (o.region_name && !sameText(o.region_name, event.regionName)) return false;
       if (params.locationKey && !sameText(params.locationKey, event.locationKey)) return false;
+      if (event.seamless && (params.world !== true || params.x == null || params.y == null)) return false;
       if (params.x != null && params.y != null) {
         const radius = Math.max(0, Number(params.radius) || 0);
-        const dist = Math.abs(Number(event.x) - Number(params.x)) + Math.abs(Number(event.y) - Number(params.y));
+        const dx = event.x - Number(params.x), dy = event.y - Number(params.y);
+        if (!Number.isFinite(dx) || !Number.isFinite(dy)) return false;
+        if (event.seamless && params.world !== true) return false;
+        if (!event.seamless && params.world === true) return false;
+        const dist = event.seamless ? Math.hypot(dx, dy) : Math.abs(dx) + Math.abs(dy);
         if (dist > radius) return false;
       }
       return true;
@@ -386,10 +396,18 @@ export async function advanceQuestObjectives(pid: number, event: QuestEvent): Pr
 }
 
 export async function getJournalQuests(pid: number) {
-  const accepted = await getQuestLog(pid);
-  const active = accepted.filter(r => r.status === "active");
-  const completed = accepted.filter(r => r.status === "completed");
-  const claimed = accepted.filter(r => r.status === "claimed");
+  const accepted = await getQuestLog(pid, true);
+  const rewards = new Map<number, any[]>();
+  for (const row of accepted) {
+    if (!rewards.has(row.questId)) {
+      try { rewards.set(row.questId, row.reward_items_json == null ? [] : await resolveQuestItems(pid, row.reward_items_json)); }
+      catch (err) { console.warn('Quest reward preview unavailable', row.questId, err); rewards.set(row.questId, []); }
+    }
+  }
+  const journalRows = accepted.map(({reward_items_json, ...row}) => ({...row, rewardItems: rewards.get(row.questId) || []}));
+  const active = journalRows.filter(r => r.status === "active");
+  const completed = journalRows.filter(r => r.status === "completed");
+  const claimed = journalRows.filter(r => r.status === "claimed");
 
   const [[p]]: any = await db.query(`SELECT level FROM players WHERE id=? LIMIT 1`, [pid]);
   const playerLevel = Number(p?.level || 1);
@@ -492,7 +510,7 @@ export async function acceptQuest(
   return { playerQuestId };
 }
 
-export async function getQuestLog(pid: number) {
+export async function getQuestLog(pid: number, includeRewardConfig = false) {
   await db.query(
     `UPDATE player_quests SET status='expired'
      WHERE player_id=? AND expires_at IS NOT NULL AND expires_at <= NOW()
@@ -504,7 +522,7 @@ export async function getQuestLog(pid: number) {
     `
     SELECT
       pq.id AS playerQuestId, pq.status, pq.accepted_at, pq.completed_at, pq.claimed_at,
-      q.id AS questId, q.type, q.title, q.description, q.dialog_intro, q.dialog_complete,
+      q.id AS questId, q.type, q.title, q.description, q.dialog_intro, q.dialog_complete, q.min_level, q.chain_id,
       q.turn_in_location_id, til.name AS turn_in_location_name,
       o.id AS objectiveId, o.type AS objectiveType, o.objective_text, o.step_order,
       o.is_optional, o.is_hidden, o.params_json, o.required_count,
@@ -518,7 +536,7 @@ export async function getQuestLog(pid: number) {
       wo.region_name AS target_world_object_region_name,
       wo.x AS target_world_object_x,
       wo.y AS target_world_object_y,
-      COALESCE(r.gold, 0) AS reward_gold, COALESCE(r.xp, 0) AS reward_xp
+      COALESCE(r.gold, 0) AS reward_gold, COALESCE(r.xp, 0) AS reward_xp, ${includeRewardConfig ? "r.items_json" : "NULL"} AS reward_items_json
     FROM player_quests pq
     JOIN quests q ON q.id = pq.quest_id
     LEFT JOIN locations til ON til.id = q.turn_in_location_id
@@ -663,11 +681,12 @@ export async function claimQuestRewards(pid: number, playerQuestId: number) {
     if (status !== "completed") throw new Error("QUEST_NOT_COMPLETED");
 
     const [[rew]]: any = await conn.query(
-      `SELECT COALESCE(gold,0) AS gold, COALESCE(xp,0) AS xp FROM quest_rewards WHERE quest_id=? LIMIT 1`,
+      `SELECT COALESCE(gold,0) AS gold, COALESCE(xp,0) AS xp, items_json FROM quest_rewards WHERE quest_id=? LIMIT 1`,
       [pq.quest_id]
     );
     const gold = Math.max(0, Number(rew?.gold) || 0);
     const xp = Math.max(0, Number(rew?.xp) || 0);
+    const itemsGained = await grantQuestItems(conn,pid,pq.quest_id,rew?.items_json);
     let levelUp = null;
     if (gold > 0) await conn.query(`UPDATE players SET gold=gold+? WHERE id=?`, [gold, pid]);
     if (xp > 0) {
@@ -676,7 +695,7 @@ export async function claimQuestRewards(pid: number, playerQuestId: number) {
     }
     await conn.query(`UPDATE player_quests SET status='claimed', claimed_at=NOW() WHERE id=? AND player_id=? AND status='completed'`, [playerQuestId, pid]);
     await conn.commit();
-    return { success: true, goldGained: gold, expGained: xp, levelUp };
+    return { success: true, goldGained: gold, expGained: xp, levelUp, itemsGained };
   } catch (e) {
     try { await conn.rollback(); } catch {}
     throw e;
@@ -767,18 +786,20 @@ export async function applyLocationProgress(pid: number, x: number, y: number, r
   return advanceQuestObjectives(pid, { type: "LOCATION_REACHED", x, y, regionName, locationKey });
 }
 
-export async function applyInteractProgress(pid: number, worldObjectId: number): Promise<any> {
+export async function applyInteractProgress(pid: number, worldObjectId: number, livePosition?: {x:number;y:number}): Promise<any> {
   const conn = await db.getConnection();
   try {
     const [[player]]: any = await conn.query(`SELECT id, map_x, map_y FROM players WHERE id=? LIMIT 1`, [pid]);
     if (!player) throw new Error("PLAYER_NOT_FOUND");
     const [[obj]]: any = await conn.query(
-      `SELECT id, name, object_type, region_name, x, y, interaction_radius, is_active, lore_title, lore_text
+      `SELECT id, name, object_type, region_name, x, y, interaction_radius, is_active, lore_title, lore_text, forge_object_key
        FROM world_objects WHERE id=? LIMIT 1`,
       [worldObjectId]
     );
     if (!obj || Number(obj.is_active) !== 1) throw new Error("WORLD_OBJECT_NOT_FOUND");
-    const dist = Math.abs(Number(player.map_x) - Number(obj.x)) + Math.abs(Number(player.map_y) - Number(obj.y));
+    if(obj.forge_object_key && !livePosition) throw new Error("USE_WORLD_INTERACTION");
+    if(livePosition && !obj.forge_object_key) throw new Error("WORLD_OBJECT_NOT_FOUND");
+    const dist = livePosition ? Math.hypot(livePosition.x-Number(obj.x),livePosition.y-Number(obj.y)) : Math.abs(Number(player.map_x) - Number(obj.x)) + Math.abs(Number(player.map_y) - Number(obj.y));
     const radius = Math.max(0, Number(obj.interaction_radius) || 1);
     if (dist > radius) throw new Error("TOO_FAR_AWAY");
 

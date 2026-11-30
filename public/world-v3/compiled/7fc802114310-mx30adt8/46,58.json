@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"tree-dead","x":47625,"y":60308,"radius":23,"brush":"soft","softness":0.95,"scale":2.6,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"tree-dead","x":47911,"y":59567,"radius":23,"brush":"soft","softness":0.95,"scale":2.6,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

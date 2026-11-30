@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-moss","x":36687,"y":54576,"radius":23,"brush":"hard","softness":0.66,"solid":true},{"kind":"object","type":"nature-roots","x":36363,"y":54517,"radius":23,"brush":"hard","softness":0.66,"solid":false},{"kind":"object","type":"tree-pine","x":36392,"y":55295,"radius":23,"brush":"soft","softness":0.66,"solid":true}],"terrain":false}
