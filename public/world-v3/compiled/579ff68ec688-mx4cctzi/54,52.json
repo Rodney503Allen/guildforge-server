@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"world/water_decor/wooden_dock.png","x":55800,"y":53325,"radius":23,"brush":"hard","softness":0.52,"scale":4,"collisionMode":"auto","renderLayer":"ground"},{"kind":"object","type":"world/grass_clump.png","x":55950,"y":53495,"radius":23,"brush":"scattered","softness":0.75,"scale":1,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

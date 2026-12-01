@@ -18,11 +18,13 @@ export type QuestObjectiveType =
   | "COMPLETE_ACTIVITY"
   | "EVENT"
   | "REACH_LOCATION"
+  | "DEFEND"
   | "ESCORT"
   | "PUZZLE";
 
 export type QuestEvent =
   | { type: "PUZZLE_SOLVED"; puzzleId: number; worldObjectId: number }
+  | { type: "DEFEND_COMPLETED"; objectiveId: number }
   | { type: "ESCORT_COMPLETED"; objectiveId: number }
   | { type: "CREATURE_KILLED"; creatureId: number; regionName?: string | null; spawnAreaId?: string; amount?: number }
   | { type: "WORLD_OBJECT_INTERACTED"; worldObjectId: number; objectDefId?: number | null; regionName?: string | null; amount?: number }
@@ -177,6 +179,8 @@ function objectiveMatchesEvent(o: any, event: QuestEvent): boolean {
         && o.target_world_object_id != null
         && Number(o.target_world_object_id) === event.worldObjectId
         && Number(params.puzzleId) === event.puzzleId;
+    case "DEFEND":
+      return event.type === "DEFEND_COMPLETED" && Number(o.objectiveId || o.id) === event.objectiveId;
     case "ESCORT":
       return event.type === "ESCORT_COMPLETED" && Number(o.objectiveId || o.id) === event.objectiveId;
     case "KILL":

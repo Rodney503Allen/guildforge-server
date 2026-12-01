@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"rock-small","x":55116,"y":53521,"radius":23,"brush":"scattered","softness":0.75,"scale":1,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"world/rocks.png","x":55101,"y":53547,"radius":23,"brush":"scattered","softness":0.75,"scale":1,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

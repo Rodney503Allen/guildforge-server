@@ -20,6 +20,23 @@ import {
 } from "./playerStateEvents";
 
 let io: SocketIOServer | null = null;
+const cosmeticStates = new Map<number, Record<string, string | number>>();
+const cosmeticOptions: Record<string, string[]> = {
+ masks: ["Off", "Celestial Visage", "Void Visage", "Phantom Mask", "Infernal Mask", "Frost Visage", "Storm Visage", "Arcane Mask", "Bloodmoon Mask", "Astral Visage", "Eclipse Mask"],
+ mounts: ['Iron Vanguard','Astral Disc','Divine Ascension','Verdant Glider'],
+ recall: ['Default','Divine Ascension','Infernal Departure','Void Passage','Stormstep','Frozen Departure','Gravebound Recall'],
+ elemental: ["Off", "Celestial Neon", "Celestial Dark Fantasy", "Celestial Sacred Geometry", "Celestial Clockwork", "Celestial Spectral", "Celestial Crystalline", "Celestial Ink & Shadow", "Celestial Cosmic", "Celestial Gothic Stained Glass", "Celestial Ancient Relic"],
+ footprints: ['Off','Ember Trail','Frost Trail','Nature Trail','Storm Trail','Void Trail','Divine Trail','Astral Trail','Bloodmoon Trail','Arcane Trail','Soulfire Trail'],
+ halos: ['Off','Divine Halo','Void Halo'],
+ wings: ['Off','Celestial Wings — Simple','Celestial Wings — Moderate','Celestial Wings — Extravagant','Void Wings — Simple','Void Wings — Moderate','Void Wings — Extravagant','Demonic Wings — Simple','Demonic Wings — Moderate','Demonic Wings — Extravagant'],
+ familiars: ['Off','Blades of the Eternal','Celestial Constellation','Runes of Ascension','Astral Eclipse']
+};
+function validateCosmetics(raw: any) {
+ if (!raw || typeof raw !== 'object' || ![0,5,10].includes(raw.tier) || typeof raw.color !== 'string' || !/^#[0-9a-f]{6}$/i.test(raw.color)) return null;
+ const config: Record<string,string|number> = {tier:raw.tier,color:raw.color};
+ for (const [key, options] of Object.entries(cosmeticOptions)) {const value=key==='masks'?(raw[key]??'Off'):key==='recall'?(raw[key]??'Default'):key==='mounts'?(raw[key]??'Astral Disc'):raw[key];if (!options.includes(value)) return null;config[key]=value;}
+ return config;
+}
 
 export function playerRoom(playerId: number) {
   return `player:${playerId}`;
@@ -196,6 +213,14 @@ export function initializeSocketServer(
     // Every logged-in player automatically gets
     // their own private socket room.
     socket.join(playerRoom(playerId));
+    socket.emit('world:cosmetics:snapshot', Array.from(cosmeticStates, ([playerId,config])=>({playerId,config})));
+    let lastCosmeticUpdate=0;
+    socket.on('world:cosmetics:set', (raw: unknown)=>{
+      const config=validateCosmetics(raw);if(!config)return;
+      const now=Date.now();if(now-lastCosmeticUpdate<150)return;lastCosmeticUpdate=now;
+      cosmeticStates.set(playerId,config);
+      io!.emit('world:cosmetics:update',{playerId,config});
+    });
 
     /*
      * Presence is based on authenticated socket connectivity, not stale
@@ -232,6 +257,8 @@ export function initializeSocketServer(
        * for this authenticated player remains connected.
        */
       if (!isPlayerOnline(playerId)) {
+        cosmeticStates.delete(playerId);
+        io!.emit('world:cosmetics:update',{playerId,config:null});
         io!.emit(
           "world:player-presence",
           {

@@ -96,6 +96,17 @@ router.post("/register", async (req, res) => {
       return res.json({ error: "Invalid class" });
     }
 
+    const starterWeapons: Record<string, number> = {
+      warrior: 69,
+      mage: 73,
+      cleric: 65,
+      warden: 77
+    };
+    const starterBaseId = starterWeapons[String(base.name).trim().toLowerCase()];
+    if (!Number.isInteger(starterBaseId)) {
+      return res.json({ error: "No starter weapon configured for this class" });
+    }
+
     const hash = await bcrypt.hash(password, 10);
 
     const [result]: any = await db.query(
@@ -158,32 +169,12 @@ router.post("/register", async (req, res) => {
 
     const playerId = result.insertId;
 
-    const p = await getFinalPlayerStats(playerId);
-
-    if (!p) {
-      throw new Error("Failed to compute stats for new player");
-    }
-
-    await db.query(
-      `
-        UPDATE players
-        SET hpoints = ?,
-            spoints = ?
-        WHERE id = ?
-      `,
-      [p.maxhp, p.maxspoints, playerId]
-    );
-
     // =======================
     // STARTER KIT
     // =======================
-    // Give every new player a claimed, unequipped level-1 Base
-    // Primitive Hatchet. Using the normal loot generator keeps
-    // starter equipment in the same player_items format as all
-    // other generated equipment.
     const starterWeapon = await generateLootFromBaseItem({
       playerId,
-      baseItemId: 61,       // Primitive Hatchet
+      baseItemId: starterBaseId,
       itemLevel: 1,
       sourceType: "starter",
       sourceId: null,
@@ -192,12 +183,12 @@ router.post("/register", async (req, res) => {
     });
 
     if (!starterWeapon) {
-      throw new Error("Failed to create starter Primitive Hatchet");
+      throw new Error("Failed to create class starter weapon");
     }
 
-    // Link the generated Primitive Hatchet into the player's inventory.
+    // Link the generated class weapon into the player's inventory.
     // Generated equipment uses player_item_id rather than item_id.
-    // Keep it unequipped so the tutorial can teach equipment assignment.
+    // Equip the weapon immediately.
     await db.query(
       `
         INSERT INTO inventory (
@@ -207,12 +198,17 @@ router.post("/register", async (req, res) => {
           quantity,
           equipped
         )
-        VALUES (?, NULL, ?, 1, 0)
+        VALUES (?, NULL, ?, 1, 1)
       `,
       [
         playerId,
         starterWeapon.playerItemId
       ]
+    );
+
+    await db.query(
+      "UPDATE player_items SET is_equipped = 1 WHERE id = ? AND player_id = ?",
+      [starterWeapon.playerItemId, playerId]
     );
 
     // Give the player five Small Health Potions.
@@ -233,6 +229,22 @@ router.post("/register", async (req, res) => {
         1, // Small Health Potion
         5
       ]
+    );
+
+    const p = await getFinalPlayerStats(playerId);
+
+    if (!p) {
+      throw new Error("Failed to compute stats for new player");
+    }
+
+    await db.query(
+      `
+        UPDATE players
+        SET hpoints = ?,
+            spoints = ?
+        WHERE id = ?
+      `,
+      [p.maxhp, p.maxspoints, playerId]
     );
 
     res.json({ success: true });

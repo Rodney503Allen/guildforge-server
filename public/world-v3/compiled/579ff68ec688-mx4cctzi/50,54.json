@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"world/mossy_rocks.png","x":51341,"y":55487,"radius":23,"brush":"hard","softness":0.52,"scale":2.52,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"rock-tall","x":51395,"y":55427,"radius":23,"brush":"hard","softness":0.52,"scale":2.919856796934914,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

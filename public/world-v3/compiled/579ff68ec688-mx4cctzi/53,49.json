@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"world/water_decor/rocky_cascade.png","x":54913,"y":50884,"radius":23,"brush":"hard","softness":0.52,"scale":4,"collisionMode":"auto","renderLayer":"ground"},{"kind":"object","type":"tree-willow","x":54451,"y":50663,"radius":23,"brush":"hard","softness":0.52,"scale":2.6,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

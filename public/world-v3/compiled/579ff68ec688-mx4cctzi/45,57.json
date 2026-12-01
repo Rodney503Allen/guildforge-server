@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"tree-oak","x":46317,"y":58937,"radius":23,"brush":"soft","softness":0.69,"scale":2.6,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"world/grass_clump.png","x":46082,"y":58423,"radius":23,"brush":"hard","softness":0.52,"scale":1.0681864852786846,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}

@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"world/small_rocks.png","x":53711,"y":53890,"radius":23,"brush":"scattered","softness":0.75,"scale":1,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true}
