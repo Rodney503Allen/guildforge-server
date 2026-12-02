@@ -17,3 +17,10 @@ setInterval(()=>{for(const e of entries.values()){
 }},100).unref();
 
 export function recallVisual(id:number,phase:string){const e=entries.get(id);if(!e)return;const {x,y}=e.entity;for(const q of entries.values())if(Math.hypot(q.entity.x-x,q.entity.y-y)<=RADIUS)q.socket.emit("world:v3:soul-fx",{id,phase,x,y,self:q.entity.id===id});}
+
+export function worldTradeEligible(a:number,b:number){
+ const x=entries.get(a),y=entries.get(b);
+ return !!x&&!!y&&x.socket.connected&&y.socket.connected&&!x.entity.mounted&&!y.entity.mounted&&!x.entity.personalMount&&!y.entity.personalMount&&x.socket.data.tradeEligible?.()===true&&y.socket.data.tradeEligible?.()===true&&Math.hypot(x.entity.x-y.entity.x,x.entity.y-y.entity.y)<=150;
+}
+
+export function worldPartyPosition(pid:number){const e=entries.get(pid);return e?.socket.connected?{x:e.entity.x,y:e.entity.y}:null;}

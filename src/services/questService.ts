@@ -823,8 +823,8 @@ export async function applyInteractProgress(pid: number, worldObjectId: number, 
     });
 
     let loreText = String(obj.lore_text || "");
-    if (out.updatedObjectives.length) loreText = "You investigate the area.";
-    else if (!loreText) loreText = "The ground looks odd here, but I can't quite explain it.";
+    if (!loreText && out.updatedObjectives.length) loreText = out.updatedObjectives.map(o=>o.objectiveText).filter(Boolean).join("\n");
+    if (!loreText) loreText = "The ground looks odd here, but I can't quite explain it.";
 
     return {
       success: true,

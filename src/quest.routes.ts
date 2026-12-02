@@ -1,5 +1,7 @@
 // routes/quest.routes.ts
 import express from "express";
+import path from "path";
+const questSpawnAreas: any[] = require(path.join(process.cwd(), "public/world-v3/world-design.json")).spawnAreas || [];
 import { db } from "./db";
 import { advanceTutorial, TutorialStep } from "./services/tutorialService";
 import { Router } from "express";
@@ -155,7 +157,8 @@ router.get("/quests/tracked", async (req, res) => {
         wo.icon AS world_object_icon,
         wo.region_name AS world_object_region_name,
         wo.x AS world_object_x,
-        wo.y AS world_object_y
+        wo.y AS world_object_y,
+        wo.forge_object_key AS world_object_key
 
       FROM player_tracked_quests ptq
       JOIN player_quests pq
@@ -191,7 +194,7 @@ router.get("/quests/tracked", async (req, res) => {
 
     res.json({
       trackedIds: [...new Set((rows || []).map((r: any) => Number(r.playerQuestId)))],
-      rows: rows || []
+      rows: (rows || []).map((r:any)=>{let p:any={};try{p=typeof r.params_json==='string'?JSON.parse(r.params_json):r.params_json||{};}catch{}const area=questSpawnAreas.find(a=>a.id===p.spawnAreaId);return area?{...r,marker_x:area.x,marker_y:area.y}:r;})
     });
   } catch (err) {
     console.error("🔥 GET /quests/tracked ERROR:", err);

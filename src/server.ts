@@ -45,9 +45,6 @@ import dungeonCombatRoutes from "./dungeonCombat.routes";
 import dungeonPageRoutes from "./dungeonPage.routes";
 import worldEventRoutes from "./worldEvent.routes";
 import {
-  startWorldEventScheduler
-} from "./services/worldEventSchedulerService";
-import {
   deleteExpiredHavenReports
 } from "./services/havenReportService";
 import tutorialRoutes from "./tutorial.routes";
@@ -304,6 +301,5 @@ server.listen(PORT, "0.0.0.0", () => {
   );
 
   startStatusHeartbeat();
-  startWorldEventScheduler();
   startHavenReportCleanup();
 });

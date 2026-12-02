@@ -14,3 +14,31 @@
 
 .gf-fixed-panel[data-menu=b] .gf-bag-gold{display:flex;align-items:center;justify-content:flex-end;gap:6px;margin-top:10px;padding:8px 4px 2px;border-top:1px solid var(--gf-iron);color:var(--gf-gold);font:700 13px var(--gf-body);font-variant-numeric:tabular-nums;}
 .gf-fixed-panel[data-menu=b] .gf-bag-gold img{width:22px;height:22px;object-fit:contain;}
+
+/* Compact forged backpack — isolated from character equipment. */
+.gf-fixed-panel[data-menu=b]{width:min(320px,calc(100vw - 24px))!important;bottom:16px!important;max-height:calc(100vh - 40px)!important;background:linear-gradient(155deg,#252b24,#111718 75%);border-color:#9b8050;box-shadow:0 8px 28px #000a,inset 0 0 0 3px #111719;box-sizing:border-box;}
+.gf-fixed-panel[data-menu=b]>header{padding:7px 10px;background:linear-gradient(#242a2c,#14191e);border-bottom:1px solid #74603e;}
+.gf-fixed-panel[data-menu=b]>header h2{font-size:16px;letter-spacing:1.5px;color:#e4c38b;}
+.gf-fixed-panel[data-menu=b]>header button{padding:2px 8px;min-height:24px;}
+.gf-fixed-panel[data-menu=b] .gf-native-window{padding:8px;scrollbar-width:thin;scrollbar-color:#756342 #141918;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-inventory{margin:0;padding:0;border:0;background:transparent;box-shadow:none;}
+.gf-fixed-panel[data-menu=b] .gf-inventory h3{margin:2px 0 9px;padding:4px 0 7px;border-bottom:1px solid #78644280;letter-spacing:.6px;color:#d9c39a;}
+.gf-fixed-panel[data-menu=b] .gf-inventory input{margin:0;padding:7px 9px;border:1px solid #62563e;border-radius:3px;background:#0d1315;color:#eee2c9;box-shadow:inset 0 2px 5px #0007;outline:none;}
+.gf-fixed-panel[data-menu=b] .gf-inventory input:focus{border-color:#c5a46b;}
+.gf-fixed-panel[data-menu=b] .gf-bag-hint{font-size:10px;line-height:1.4;margin:6px 0 9px;color:#aaa99c;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag{grid-template-columns:repeat(6,minmax(0,1fr))!important;gap:4px;padding:5px;background:#0c1113;border:1px solid #514733;border-radius:3px;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag .gf-item{--loot-rgb:185,179,155;position:relative;display:flex;align-items:center;justify-content:center;aspect-ratio:1;width:100%;height:auto;min-height:0;padding:2px;margin:0;box-sizing:border-box;border:1px solid rgba(var(--loot-rgb),.65);border-radius:3px;background:radial-gradient(ellipse at 50% 70%,rgba(var(--loot-rgb),.20),transparent 76%),linear-gradient(145deg,#30342d,#121719);box-shadow:inset 0 0 7px #0009,inset 0 -2px 5px rgba(var(--loot-rgb),.15);}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag .gf-item:is([data-rarity=uncommon],[data-rarity=dormant],[data-rarity=crafted]){--loot-rgb:100,205,115;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag .gf-item:is([data-rarity=rare],[data-rarity=awakened],[data-rarity=forged]){--loot-rgb:85,165,255;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag .gf-item:is([data-rarity=epic],[data-rarity=empowered],[data-rarity=tempered]){--loot-rgb:185,110,255;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag .gf-item:is([data-rarity=legendary],[data-rarity=transcendent],[data-rarity=masterworked]){--loot-rgb:255,183,65;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag .gf-item[data-rarity=relic]{--loot-rgb:238,75,91;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-bag .gf-item.gf-empty{background:radial-gradient(ellipse,#1c2221,#101516);border-color:#363b34;box-shadow:inset 0 2px 5px #0009;opacity:1;}
+.gf-fixed-panel[data-menu=b] .gf-bag .gf-item img{width:94%;height:94%;object-fit:contain;filter:drop-shadow(0 2px 2px #000a);}
+.gf-fixed-panel[data-menu=b] .gf-bag .gf-item small{position:absolute;bottom:1px;right:2px;padding:1px 2px;background:#101417d9;border-radius:2px;color:#fff3dc;font:700 10px Arial,sans-serif;text-shadow:0 1px 2px #000;}
+.gf-fixed-panel[data-menu=b] .gf-bag button.gf-item:hover,.gf-fixed-panel[data-menu=b] .gf-bag button.gf-item:focus-visible{border-color:#f0d39a;box-shadow:inset 0 0 10px rgba(var(--loot-rgb),.35),0 0 6px rgba(var(--loot-rgb),.4);outline:1px solid #e5c88d;outline-offset:-1px;filter:brightness(1.12);}
+.gf-fixed-panel[data-menu=b] .gf-bag .gf-item.gf-selected{outline:2px solid #e5c88d;outline-offset:-2px;}
+.gf-fixed-panel[data-menu=b] .gf-native-window .gf-detail{margin:8px 0 0;padding:8px;background:linear-gradient(#252c25,#171c1c);border-color:#786442;}
+.gf-fixed-panel[data-menu=b] .gf-detail p{margin:5px 0;font-size:11px;}
+.gf-fixed-panel[data-menu=b] .gf-bag-gold{margin-top:8px;padding:6px 8px;border:1px solid #665638;background:linear-gradient(90deg,#1b211e,#30291d);border-radius:3px;color:#efd08b;}
+.gf-fixed-panel[data-menu=b] .gf-bag-gold img{width:19px;height:19px;}

@@ -45,56 +45,56 @@
     "name": "Oak Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "tree-oak-gold": {
     "name": "Oak Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "tree-oak-wide": {
     "name": "Oak Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "tree-autumn": {
     "name": "Oak Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "tree-dead": {
     "name": "Oak Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "tree-pine": {
     "name": "Pine Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "tree-snow-pine": {
     "name": "Frostpine Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "tree-willow": {
     "name": "Ashwood Log Node",
     "width": 150,
     "empty": "nature-stump-large",
-    "emptyWidth": 75,
+    "emptyWidth": 56.25,
     "respawn": 60000
   },
   "herb-ironroot": {
@@ -131,5 +131,89 @@
     "empty": null,
     "emptyWidth": 0,
     "respawn": 30000
+  },
+  "world/trees/oak1.png": {
+    "name": "Oak Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/oak2.png": {
+    "name": "Oak Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/oak3.png": {
+    "name": "Oak Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/pine1.png": {
+    "name": "Pine Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/pine2.png": {
+    "name": "Pine Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/pine3.png": {
+    "name": "Pine Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/willow1.png": {
+    "name": "Willow Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/willow2.png": {
+    "name": "Willow Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/willow3.png": {
+    "name": "Willow Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/rimewood1.png": {
+    "name": "Rimewood Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/rimewood2.png": {
+    "name": "Rimewood Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
+  },
+  "world/trees/rimewood3.png": {
+    "name": "Rimewood Log Node",
+    "width": 115,
+    "empty": "nature-stump-large",
+    "emptyWidth": 43.125,
+    "respawn": 60000
   }
 }

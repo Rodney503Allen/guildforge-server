@@ -1,5 +1,8 @@
 //party.routes.ts
 import express from "express";
+import {worldPartyPosition} from "./worldV3Spatial";
+import {worldPartyVitals} from "./worldV3Creatures";
+import {getFinalPlayerStats} from "./services/playerService";
 
 import {
   getPartyByPlayer,
@@ -61,11 +64,12 @@ router.get(
           playerId
         );
 
-        return res.json({
-        ok: true,
-        currentPlayerId: playerId,
-        party
-        });
+        const mapMembers = (party?.members || []).flatMap(member => {const pos=worldPartyPosition(member.playerId);return pos?[{playerId:member.playerId,name:member.name,...pos}]:[];});
+      if(party) await Promise.all(party.members.map(async member=>{
+        const stats=worldPartyVitals(member.playerId) || await getFinalPlayerStats(member.playerId);
+        if(stats){member.hpoints=stats.hpoints;member.maxhp=stats.maxhp;member.spoints=stats.spoints;member.maxspoints=stats.maxspoints;}
+      }));
+      return res.json({ok:true,currentPlayerId:playerId,party,mapMembers});
 
     } catch (err: any) {
 

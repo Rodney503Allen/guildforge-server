@@ -1,3 +1,4 @@
+import { worldTradeEligible } from "../worldV3Spatial";
 import { db } from "../db";
 import { getScaledBaseStats } from "./lootGenerator";
 
@@ -359,11 +360,13 @@ export async function createTradeRequest(
     throw new Error("You cannot trade with yourself.");
   }
 
-  const players: any[] = await query(
+  const connection = await db.getConnection();
+  try { await connection.beginTransaction();
+  const [players]: any = await connection.query(
     `
       SELECT id, location
       FROM players
-      WHERE id IN (?, ?)
+      WHERE id IN (?, ?) ORDER BY id FOR UPDATE
     `,
     [
       initiatorPlayerId,
@@ -376,28 +379,28 @@ export async function createTradeRequest(
   }
 
   const initiator = players.find(
-    player => Number(player.id) === initiatorPlayerId,
+    (player:any) => Number(player.id) === initiatorPlayerId,
   );
 
   const recipient = players.find(
-    player => Number(player.id) === recipientPlayerId,
+    (player:any) => Number(player.id) === recipientPlayerId,
   );
 
   if (
     !initiator ||
     !recipient ||
-    initiator.location !== recipient.location
+    !worldTradeEligible(initiatorPlayerId, recipientPlayerId)
   ) {
     throw new Error(
-      "You must be in the same location to trade.",
+      "Both players must be nearby, unmounted and out of combat to trade.",
     );
   }
 
-  const existing: any[] = await query(
+  const [existing]: any = await connection.query(
     `
       SELECT id
       FROM player_trades
-      WHERE status IN ('requested', 'active')
+      WHERE status IN ('requested', 'active') AND expires_at > NOW()
         AND (
           initiator_player_id IN (?, ?)
           OR recipient_player_id IN (?, ?)
@@ -418,7 +421,7 @@ export async function createTradeRequest(
     );
   }
 
-  const result: any = await query(
+  const [result]: any = await connection.query(
     `
       INSERT INTO player_trades (
         initiator_player_id,
@@ -441,10 +444,10 @@ export async function createTradeRequest(
     ],
   );
 
-  return getTradeForPlayer(
-    Number(result.insertId),
-    initiatorPlayerId,
-  );
+  const view = await buildTradeView(connection, Number(result.insertId), initiatorPlayerId);
+  await connection.commit();
+  return view;
+  } catch(e) { await connection.rollback(); throw e; } finally { connection.release(); }
 }
 
 export async function getIncomingTradeRequests(
@@ -510,6 +513,7 @@ export async function acceptTradeRequest(
     assertParticipant(trade, playerId);
 
     await expireTradeIfNeeded(connection, trade);
+    if (!worldTradeEligible(Number(trade.initiator_player_id), Number(trade.recipient_player_id))) throw new Error("Trade participants must remain nearby and out of combat.");
 
     if (
       Number(trade.recipient_player_id) !== playerId
@@ -777,22 +781,10 @@ export async function updateTradeOffer(
     assertParticipant(trade, playerId);
 
     await expireTradeIfNeeded(connection, trade);
+    if (!worldTradeEligible(Number(trade.initiator_player_id), Number(trade.recipient_player_id))) throw new Error("Trade participants must remain nearby and out of combat.");
 
     if (trade.status !== "active") {
       throw new Error("This trade is not active.");
-    }
-
-    const playerConfirmed = isInitiator(
-      trade,
-      playerId,
-    )
-      ? Boolean(trade.initiator_confirmed)
-      : Boolean(trade.recipient_confirmed);
-
-    if (playerConfirmed) {
-      throw new Error(
-        "Your offer is confirmed. Wait for the other player or cancel the trade.",
-      );
     }
 
     const [playerRows]: any = await connection.query(
@@ -954,6 +946,7 @@ export async function updateTradeOffer(
 export async function confirmTrade(
   tradeId: number,
   playerId: number,
+  expected?: string,
 ) {
   tradeId = positiveInt(
     tradeId,
@@ -973,11 +966,17 @@ export async function confirmTrade(
     assertParticipant(trade, playerId);
 
     await expireTradeIfNeeded(connection, trade);
+    if (!worldTradeEligible(Number(trade.initiator_player_id), Number(trade.recipient_player_id))) throw new Error("Trade participants must remain nearby and out of combat.");
 
     if (trade.status !== "active") {
       throw new Error("This trade is not active.");
     }
 
+    if (expected !== undefined) {
+      const view = await buildTradeView(connection, tradeId, playerId);
+      const signature = JSON.stringify([view.initiator,view.recipient].map(p=>[p.gold,p.items.map((i:any)=>[Number(i.inventory_id),Number(i.quantity)])]));
+      if (expected !== signature) throw new Error("Offer changed. Review it again.");
+    }
     const confirmedColumn = isInitiator(trade, playerId)
       ? "initiator_confirmed"
       : "recipient_confirmed";
@@ -1011,6 +1010,7 @@ export async function confirmTrade(
 export async function acceptTrade(
   tradeId: number,
   playerId: number,
+  expected?: string,
 ) {
   tradeId = positiveInt(
     tradeId,
@@ -1030,6 +1030,7 @@ export async function acceptTrade(
     assertParticipant(trade, playerId);
 
     await expireTradeIfNeeded(connection, trade);
+    if (!worldTradeEligible(Number(trade.initiator_player_id), Number(trade.recipient_player_id))) throw new Error("Trade participants must remain nearby and out of combat.");
 
     if (trade.status !== "active") {
       throw new Error("This trade is not active.");
@@ -1044,6 +1045,11 @@ export async function acceptTrade(
       );
     }
 
+    if (expected !== undefined) {
+      const view = await buildTradeView(connection, tradeId, playerId);
+      const signature = JSON.stringify([view.initiator,view.recipient].map(p=>[p.gold,p.items.map((i:any)=>[Number(i.inventory_id),Number(i.quantity)])]));
+      if (expected !== signature) throw new Error("Offer changed. Review it again.");
+    }
     const acceptedColumn = isInitiator(trade, playerId)
       ? "initiator_accepted"
       : "recipient_accepted";
@@ -1295,6 +1301,7 @@ export async function acceptTrade(
       playerId,
     );
 
+    if (!worldTradeEligible(Number(updatedTrade.initiator_player_id), Number(updatedTrade.recipient_player_id))) throw new Error("Trade interrupted.");
     // Preserve a final client-facing snapshot, then remove all transient
     // trade records in the same transaction as the item/gold transfer.
     result.status = "completed";

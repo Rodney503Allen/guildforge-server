@@ -6,6 +6,7 @@ import {
   type Socket,
 } from "socket.io";
 
+import { registerTitleSocket } from "./titleSocket";
 import { registerWorldV3Socket } from "./worldV3.routes";
 import { registerTradeSocket } from "./tradeSocket";
 import { registerPlayerSocket } from "./playerSocket";
@@ -244,6 +245,7 @@ export function initializeSocketServer(
     // Register feature-specific socket handlers.
     registerPlayerSocket(io!, socket);
     registerWorldV3Socket(socket);
+    registerTitleSocket(io!, socket);
     registerTradeSocket(io!, socket);
     registerPartySocket(io!, socket);
     registerHuntSocket(io!, socket);

@@ -347,6 +347,7 @@ router.post(
       const trade = await confirmTrade(
         tradeId,
         playerId,
+        typeof req.body?.expected === "string" ? req.body.expected : undefined,
       );
 
       publishTradeChanged(trade);
@@ -384,6 +385,7 @@ router.post(
       const trade = await acceptTrade(
         tradeId,
         playerId,
+        typeof req.body?.expected === "string" ? req.body.expected : undefined,
       );
 
       if (trade.status === "completed") {

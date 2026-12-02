@@ -1,3 +1,4 @@
+import { worldTradeEligible } from "./worldV3Spatial";
 // src/tradeSocket.ts
 
 import type {
@@ -6,10 +7,13 @@ import type {
 } from "socket.io";
 
 import {
-  updateTradeOffer,
+  updateTradeOffer, cancelTrade,
 } from "./services/tradeService";
 
 let io: SocketIOServer | null = null;
+const watched = new Map<number,any>(), closing = new Set<number>();
+const timer=setInterval(()=>{for(const [id,t] of watched){if(closing.has(id))continue;if(Date.now()>=new Date(t.expiresAt).getTime()){watched.delete(id);publishTradeChanged({...t,status:'expired'});continue;}if(worldTradeEligible(t.initiator.playerId,t.recipient.playerId))continue;closing.add(id);void cancelTrade(id,t.initiator.playerId).then(()=>publishTradeCancelled({...t,status:'cancelled'})).catch(e=>{console.warn('Trade cancellation',e.message);}).finally(()=>{closing.delete(id);watched.delete(id);});}},500);timer.unref();
+
 
 function playerRoom(
   playerId: number,
@@ -140,6 +144,7 @@ export function publishTradeChanged(
   trade: any,
 ) {
   if (!io || !trade) return;
+  if (["requested","active"].includes(trade.status)) watched.set(Number(trade.id),trade); else watched.delete(Number(trade.id));
 
   const playerIds = [
     Number(
@@ -226,6 +231,7 @@ export function publishTradeCompleted(
   trade: any,
 ) {
   if (!io || !trade) return;
+  watched.delete(Number(trade.id));
 
   const playerIds = [
     Number(
@@ -275,6 +281,7 @@ export function publishTradeCancelled(
   trade: any,
 ) {
   if (!io || !trade) return;
+  watched.delete(Number(trade.id));
 
   const playerIds = [
     Number(

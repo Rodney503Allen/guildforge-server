@@ -102,6 +102,7 @@ export function registerWorldV3Socket(socket:Socket){
   personalMounts.delete(pid);controllers.set(pid,socket.id);travelSockets.set(pid,socket);p.at=Date.now();movementCredit=12;creditAt=p.at;
   joinSpatial({id:pid,name:p.name,level:p.level,pclass:p.pclass,x:p.x,y:p.y,mounted:mounted(pid)},socket);
   watchCreatures(pid,socket,()=>p);
+   socket.data.tradeEligible=()=>controllers.get(pid)===socket.id&&!p.combat&&!p.busy&&canSummonMount(pid,true);
   ack({ok:true,x:p.x,y:p.y,regionId:p.regionId,combat:p.combat,mounted:mounted(pid)});
  });
  socket.on('world:v3:move',async (body:any,ack:any)=>{
