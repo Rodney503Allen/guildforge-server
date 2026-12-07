@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"world/trees/pine2.png","x":32331,"y":50107,"radius":23,"brush":"hard","softness":0,"scale":4,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"world/trees/pine3.png","x":32338,"y":49392,"radius":23,"brush":"hard","softness":0,"scale":4,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true,"grass":[]}

@@ -1,0 +1,12 @@
+import {randomUUID} from 'crypto';
+const clamp=(n:number)=>Math.max(0,Math.min(1,n));
+const conditions=['Stable','Unstable','Rich','Connected','Dense','Weathered'] as const;
+export type MiningSession={id:string;phase:'striking'|'won'|'lost';pass:number;hits:number;score:number;started:number;last:number;condition:typeof conditions[number];purity:number;fracture:string;center:number;speed:number;accel:number;direction:number;width:number;reason:string;level:number};
+function next(s:MiningSession,now:number){s.started=now;s.center=Math.random();s.speed=.32+Math.random()*.24;s.accel=(Math.random()-.5)*.07;s.direction=Math.random()<.5?-1:1;s.width=(s.condition==='Unstable'?.15:s.condition==='Dense'?.17:.23)+Math.random()*.05;s.fracture=['Stable','Unstable','Rich','Connected'][Math.floor(Math.random()*4)];}
+export function createMining(level=1,now=Date.now()):MiningSession{const s:MiningSession={id:randomUUID(),phase:'striking',pass:1,hits:0,score:0,started:now,last:0,condition:conditions[Math.floor(Math.random()*conditions.length)],purity:.3+Math.random()*.7,fracture:'',center:0,speed:0,accel:0,direction:1,width:0,reason:'',level};next(s,now);return s;}
+export function miningCursor(s:MiningSession,now=Date.now()){const t=Math.max(0,(now-s.started)/1000);return ((s.direction*(s.speed*t+s.accel*t*t/2))%1+1)%1;}
+function finishStrike(s:MiningSession,score:number,now:number){s.score+=score;s.hits++;s.last=now;if(s.hits>=4){s.phase='won';return;}s.pass=s.hits<2?1:2;next(s,now);}
+export function advanceMining(s:MiningSession,now=Date.now()){if(s.phase==='striking'&&now-s.started>=4000)finishStrike(s,0,now);}
+export function miningAction(s:MiningSession,action:string,now=Date.now()){if(s.phase!=='striking')return;if(action==='cancel'){s.phase='lost';s.reason='Mining cancelled.';return;}if(now-s.started>=4000){advanceMining(s,now);return;}if(action!=='strike'||now-s.started<300||now-s.last<300)return;const d=Math.abs(miningCursor(s,now)-s.center),distance=Math.min(d,1-d);finishStrike(s,distance<=s.width/2?1-distance/s.width:0,now);}
+export function miningView(s:MiningSession,now=Date.now()){return {id:s.id,phase:s.phase,pass:s.pass,hits:s.hits,condition:s.condition,fracture:s.fracture,center:s.center,width:s.width,speed:s.speed,accel:s.accel,direction:s.direction,elapsed:Math.max(0,now-s.started),reason:s.reason,score:s.score};}
+export function miningQuality(s:MiningSession,level:number,required:number){return clamp(.4*s.score/4+.3*clamp(.5+(level-required)/20)+.15*.5+.15*s.purity);}

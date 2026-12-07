@@ -4,7 +4,12 @@ const W=69511,H=92682, C=1024,S=128;
 const regions=[['The Shattered Expanse','28–30','#a6adb1',[[.25,.10],[.38,.035],[.62,.025],[.83,.10],[.69,.18],[.52,.19],[.37,.15]]],['Frostmere Reach','25–27','#929f9e',[[.25,.10],[.37,.15],[.52,.19],[.39,.27],[.30,.34],[.10,.29],[.12,.15]]],['Skallgard Vale','23–26','#a2a9a7',[[.83,.10],[.96,.22],[.89,.28],[.73,.31],[.64,.23],[.69,.18]]],['Whisperpine Wilds','21–24','#899b98',[[.52,.19],[.69,.18],[.64,.23],[.73,.31],[.61,.34],[.48,.30],[.30,.34],[.39,.27]]],['The Mistwood','7–12','#414d43',[[.10,.29],[.30,.34],[.38,.43],[.34,.55],[.29,.62],[.09,.58],[.04,.44]]],['Stormbound Peaks','15–20','#66665b',[[.30,.34],[.48,.30],[.61,.34],[.73,.31],[.66,.44],[.56,.47],[.45,.46],[.38,.43]]],['Eastern Highlands','11–16','#77764d',[[.73,.31],[.89,.28],[.96,.43],[.86,.51],[.69,.53],[.66,.44]]],['Greenreach Wilds','3–8','#414d32',[[.38,.43],[.45,.46],[.56,.47],[.66,.44],[.69,.53],[.63,.65],[.51,.70],[.29,.62],[.34,.55]]],['Valewynn','1–4','#626b40',[[.69,.53],[.86,.51],[.94,.61],[.80,.69],[.72,.75],[.51,.70],[.63,.65]]],['Amberfall Wilds','30–32','#887047',[[.09,.58],[.29,.62],[.51,.70],[.43,.79],[.34,.93],[.19,.91],[.06,.81]]],['Dawnspire Reach','32–35','#8a7550',[[.51,.70],[.72,.75],[.82,.84],[.70,.91],[.48,.97],[.34,.93],[.43,.79]]]];
 const ids=[9,6,7,8,3,5,4,2,1,10,11]; const ranges=['26–30','22–25','24–27','19–23','7–12','15–20','11–16','3–8','1–4','30–32','32–35']; const R=regions.map(([name,levels,color,poly],i)=>({id:ids[i],name,levels:ranges[i],color,poly:poly.map(([x,y])=>[x*W,y*H])}));
 const inside=(x,y,p)=>{let b=false;for(let i=0,j=p.length-1;i<p.length;j=i++){let [a,c]=p[i],[d,e]=p[j];if((c>y)!=(e>y)&&x<(d-a)*(y-c)/(e-c)+a)b=!b}return b};
-const region=(x,y)=>R.find(r=>inside(x,y,r.poly));
+// Index polygon edges by Y band. Ray crossings use the original expression
+// and edge order; no simplification or approximation of region boundaries.
+const REGION_BAND=128,regionEdges=new Map();
+function rebuildRegionEdges(){regionEdges.clear();for(const r of R){const bands=new Map();let l=Infinity,rr=-Infinity,t=Infinity,b=-Infinity;for(let i=0,j=r.poly.length-1;i<r.poly.length;j=i++){const [a,c]=r.poly[i],[d,e]=r.poly[j];l=Math.min(l,a);rr=Math.max(rr,a);t=Math.min(t,c);b=Math.max(b,c);if(c===e)continue;for(let k=Math.floor(Math.min(c,e)/REGION_BAND);k<=Math.floor(Math.max(c,e)/REGION_BAND);k++){let edges=bands.get(k);if(!edges)bands.set(k,edges=[]);edges.push([a,c,d,e]);}}regionEdges.set(r,{bands,l,rr,t,b});}}
+function region(x,y){for(const r of R){const q=regionEdges.get(r);if(x<q.l||x>q.rr||y<q.t||y>q.b)continue;let hit=false;for(const [a,c,d,e] of q.bands.get(Math.floor(y/REGION_BAND))||[]){if((c>y)!=(e>y)&&x<(d-a)*(y-c)/(e-c)+a)hit=!hit;}if(hit)return r;}}
+
 const center=r=>r.poly.reduce((a,p)=>[a[0]+p[0]/r.poly.length,a[1]+p[1]/r.poly.length],[0,0]);
 const baseTypes={1:'grass',2:'forest',3:'swamp',4:'grass',5:'mountain',6:'snow',7:'ice',8:'snow',9:'ice',10:'forest',11:'grass'};
 const roads=[];
@@ -14,9 +19,9 @@ const hash=(x,y)=>{let n=Math.imul(x,374761393)+Math.imul(y,668265263);n=Math.im
 function lineDistance(x,y,a,b){let dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((x-a[0])*dx+(y-a[1])*dy)/(dx*dx+dy*dy)));return Math.hypot(x-a[0]-t*dx,y-a[1]-t*dy)}
 const design=typeof module!=='undefined'&&module.exports?require('./world-design.json'):(globalThis.GFWorldDesign||{marks:[]});
 const defaultGeography=R.map(r=>({id:r.id,poly:r.poly.map(p=>p.slice())}));
-function applyGeography(list=defaultGeography){for(const r of R){const a=list.find(a=>a.id===r.id);if(!a)throw Error('Missing region '+r.id);r.poly=a.poly.map(p=>p.slice());}}
+function applyGeography(list=defaultGeography){for(const r of R){const a=list.find(a=>a.id===r.id);if(!a)throw Error('Missing region '+r.id);r.poly=a.poly.map(p=>p.slice());}rebuildRegionEdges();}
 function getGeography(){return R.map(r=>({id:r.id,poly:r.poly.map(p=>p.slice())}));}
-if(design.geography)applyGeography(design.geography);
+if(design.geography)applyGeography(design.geography);else rebuildRegionEdges();
 const havens=design.havens||[];
 for(const h of havens){const l=landmarks.find(l=>l.name===h.name);if(l)l.p=[h.x,h.y];}
 function havenAt(x,y){return havens.find(h=>inside(x,y,h.polygon));}
@@ -48,15 +53,15 @@ function objectFootprint(m){
  const scale=Math.max(.25,Math.min(4,Number(m.scale)||1));return {x:m.x,y:m.y+dy*scale,rx:rx*scale,ry:ry*scale};
 }
 function footprintContains(f,x,y){return !!f&&(f.polygons?f.polygons.some(p=>inside(x,y,p)):((x-f.x)/f.rx)**2+((y-f.y)/f.ry)**2<1);}
-const marks=design.marks||[], buckets=new Map();
+const marks=design.marks||[], buckets=new Map(), staticFootprints=new Map(), staticBounds=new Map();
 function markPoints(m){return m.path?.length?m.path:[[m.x,m.y]];}
 function markBounds(m){const pts=markPoints(m),r=m.radius||0;let l=Infinity,t=Infinity,b=-Infinity,h=-Infinity;for(const [x,y] of pts){l=Math.min(l,x);t=Math.min(t,y);b=Math.max(b,x);h=Math.max(h,y);}return [l-r,t-r,b+r,h+r];}
 function markDistance(m,x,y){const p=markPoints(m);let d=Math.hypot(x-p[0][0],y-p[0][1]);for(let i=1;i<p.length;i++){const a=p[i-1],b=p[i];if(a[0]!==b[0]||a[1]!==b[1])d=Math.min(d,lineDistance(x,y,a,b));}return d;}
-for(const m of marks){const f=m.kind==='object'?objectFootprint(m):null;const [l,t,r,b]=markBounds(m);const keys=new Set();const pts=markPoints(m);const add=(a,b)=>{const rad=m.radius||0;for(let i=Math.floor((Math.min(a[0],b[0])-rad)/C);i<=Math.floor((Math.max(a[0],b[0])+rad)/C);i++)for(let j=Math.floor((Math.min(a[1],b[1])-rad)/C);j<=Math.floor((Math.max(a[1],b[1])+rad)/C);j++)keys.add(i+','+j);};if(f){for(let i=Math.floor(Math.min(l,f.x-f.rx)/C);i<=Math.floor(Math.max(r,f.x+f.rx)/C);i++)for(let j=Math.floor(Math.min(t,f.y-f.ry)/C);j<=Math.floor(Math.max(b,f.y+f.ry)/C);j++)keys.add(i+','+j);}else{add(pts[0],pts[0]);for(let k=1;k<pts.length;k++)add(pts[k-1],pts[k]);}for(const k of keys){if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(m);}}
+for(const m of marks){const f=m.kind==='object'?objectFootprint(m):null;const [l,t,r,b]=markBounds(m);staticBounds.set(m,[l,t,r,b]);if(m.kind==='object')staticFootprints.set(m,f);const keys=new Set();const pts=markPoints(m);const add=(a,b)=>{const rad=m.radius||0;for(let i=Math.floor((Math.min(a[0],b[0])-rad)/C);i<=Math.floor((Math.max(a[0],b[0])+rad)/C);i++)for(let j=Math.floor((Math.min(a[1],b[1])-rad)/C);j<=Math.floor((Math.max(a[1],b[1])+rad)/C);j++)keys.add(i+','+j);};if(f){for(let i=Math.floor(Math.min(l,f.x-f.rx)/C);i<=Math.floor(Math.max(r,f.x+f.rx)/C);i++)for(let j=Math.floor(Math.min(t,f.y-f.ry)/C);j<=Math.floor(Math.max(b,f.y+f.ry)/C);j++)keys.add(i+','+j);}else{add(pts[0],pts[0]);for(let k=1;k<pts.length;k++)add(pts[k-1],pts[k]);}for(const k of keys){if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(m);}}
 const markOrder=new Map(marks.map((m,i)=>[m,i]));
 function visibleMarks(left,top,right,bottom){const found=new Set();for(let i=Math.floor(left/C);i<=Math.floor(right/C);i++)for(let j=Math.floor(top/C);j<=Math.floor(bottom/C);j++)for(const m of buckets.get(i+','+j)||[])found.add(m);return [...found].sort((a,b)=>markOrder.get(a)-markOrder.get(b));}
 function localMarks(x,y){return buckets.get(Math.floor(x/C)+','+Math.floor(y/C))||[];}
-function covers(m,x,y){return markDistance(m,x,y)<=m.radius;}
+function covers(m,x,y){const b=staticBounds.get(m);if(b&&(x<b[0]||y<b[1]||x>b[2]||y>b[3]))return false;return markDistance(m,x,y)<=m.radius;}
 function marksAt(x,y){return localMarks(x,y).filter(m=>covers(m,x,y));}
 function surface(x,y){const a=localMarks(x,y);for(let i=a.length-1;i>=0;i--){const m=a[i];if((m.kind==='terrain'||m.kind==='road')&&covers(m,x,y))return m;}}
 // Elevation brush stamps set absolute levels; later stamps override earlier ones.
@@ -111,7 +116,7 @@ function cliffFaces(left,top,right,bottom,list){
 }
 // Decorative marks are deterministic, visual-only, and anchored to world coordinates.
 function cliffDetails(faces){const out=[];for(const f of faces){const [a,b]=f.base,[nx,ny]=f.normal;const x=(a[0]+b[0])/2,y=(a[1]+b[1])/2;const h=hash(Math.round(x*4),Math.round(y*4));const r=[(f.rim[0][0]+f.rim[1][0])/2,(f.rim[0][1]+f.rim[1][1])/2];const grass=f.material==='dirt';if(h<.32&&grass){const gx=r[0]-nx*2,gy=r[1]-ny*2;out.push({kind:'grass',x:gx,y:gy,size:3+h*9,color:'#85864b'});}if(ny>.2&&h>.68){const d=5+hash(Math.round(y),Math.round(x))*12;out.push({kind:'stone',x:x+nx*d,y:y+ny*d,size:2+(h-.68)*13,color:f.material==='ice'?'#a1b4bc':f.material==='sandstone'?'#a38b69':'#77705a'});}}return out;}
-function blocked(x,y){return surface(x,y)?.type==='water'||localMarks(x,y).some(m=>(m.kind==='collision'&&covers(m,x,y))||(m.kind==='object'&&footprintContains(objectFootprint(m),x,y)));}
+function blocked(x,y){return surface(x,y)?.type==='water'||localMarks(x,y).some(m=>(m.kind==='collision'&&covers(m,x,y))||(m.kind==='object'&&footprintContains(staticFootprints.get(m),x,y)));}
 function nearRoad(x,y){return roads.some(p=>p.slice(1).some((b,i)=>lineDistance(x,y,p[i],b)<85))}
 function computeProp(i,j){return null;}
 const propCache=new Map();
@@ -130,4 +135,4 @@ function playerSegmentValid(x,y,a,b,check=valid,height=groundElevation){
  let blockedSamples=new Set();playerCollisionSamples.forEach(([dx,dy],i)=>{if(!check(x+dx,y+dy))blockedSamples.add(i);});
  for(let i=1;i<=n;i++){const px=x+(a-x)*i/n,py=y+(b-y)*i/n,next=height(px,py);if(!check(px,py)||Math.abs(next-h)>distance/n+.05)return false;const nextBlocked=new Set();for(let j=0;j<playerCollisionSamples.length;j++){const [dx,dy]=playerCollisionSamples[j];if(!check(px+dx,py+dy)){if(!blockedSamples.has(j))return false;nextBlocked.add(j);}}blockedSamples=nextBlocked;h=next;}return true;
 }
-if(typeof module!=='undefined'&&module.exports)module.exports={W,H,R,baseTypes,region,center,valid,segmentValid,playerSegmentValid,playerFootprintValid,PLAYER_COLLISION,nearRoad,landmarks,visibleMarks,prop,havens,havenAt,startingSpawn,objectFootprint,footprintContains,groundElevation,terrainHeight,slopeShade,cliffCells,dirtWallRects,cliffFaces,cliffDetails,CLIFF_PAD,markPoints,markBounds,markDistance,covers};
+if(typeof module!=='undefined'&&module.exports)module.exports={W,H,R,baseTypes,region,center,valid,surface,segmentValid,playerSegmentValid,playerFootprintValid,PLAYER_COLLISION,nearRoad,landmarks,visibleMarks,prop,havens,havenAt,startingSpawn,objectFootprint,footprintContains,groundElevation,terrainHeight,slopeShade,cliffCells,dirtWallRects,cliffFaces,cliffDetails,CLIFF_PAD,markPoints,markBounds,markDistance,covers};

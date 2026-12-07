@@ -215,5 +215,65 @@
     "empty": "nature-stump-large",
     "emptyWidth": 43.125,
     "respawn": 60000
+  },
+  "world/fishing/freshwater_pool.png": {
+    "name": "Freshwater Fishing Pool",
+    "width": 80,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 180000,
+    "maxRespawn": 300000,
+    "minCharges": 4,
+    "maxCharges": 8
+  },
+  "world/fishing/river_pool.png": {
+    "name": "River Fishing Pool",
+    "width": 80,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 180000,
+    "maxRespawn": 300000,
+    "minCharges": 4,
+    "maxCharges": 8
+  },
+  "world/fishing/coastal_pool.png": {
+    "name": "Coastal Fishing Pool",
+    "width": 80,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 180000,
+    "maxRespawn": 300000,
+    "minCharges": 4,
+    "maxCharges": 8
+  },
+  "world/fishing/deepwater_pool.png": {
+    "name": "Deepwater Fishing Pool",
+    "width": 80,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 180000,
+    "maxRespawn": 300000,
+    "minCharges": 4,
+    "maxCharges": 8
+  },
+  "world/fishing/rare_pool.png": {
+    "name": "Rare Fishing Pool",
+    "width": 80,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 180000,
+    "maxRespawn": 300000,
+    "minCharges": 4,
+    "maxCharges": 8
+  },
+  "world/fishing/corrupted_pool.png": {
+    "name": "Corrupted Fishing Pool",
+    "width": 80,
+    "empty": null,
+    "emptyWidth": 0,
+    "respawn": 180000,
+    "maxRespawn": 300000,
+    "minCharges": 4,
+    "maxCharges": 8
   }
 }

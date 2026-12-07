@@ -1,6 +1,6 @@
 let generation=0, selected=null, tab='craft';
 const fmt=v=>Number(v||0).toLocaleString('en-US');
-const icons={mining:'⛏',herbalism:'🌿',woodcutting:'🪓',smithing:'⚒',carpentry:'🪚',alchemy:'⚗'};
+const icons={mining:'⛏',herbalism:'🌿',woodcutting:'🪓',fishing:'🎣',smithing:'⚒',carpentry:'🪚',alchemy:'⚗'};
 function el(parent,tag,text,css){const n=document.createElement(tag);if(text!=null)n.textContent=text;if(css)n.style.cssText=css;parent.append(n);return n;}
 function button(parent,label,fn,active=false){const b=el(parent,'button',label,`padding:8px;color:#eee1c5;background:${active?'#514633':'#282c26'};border:1px solid #756347;cursor:pointer;text-align:left`);b.type='button';b.onclick=fn;return b;}
 function image(parent,raw){const i=el(parent,'img',null,'width:36px;height:36px;object-fit:contain;vertical-align:middle;margin-right:8px');i.alt='';const s=String(raw||'');i.src=s.startsWith('/')&&!s.startsWith('//')?s:s&&!s.includes(':')?'/images/items/'+s:'/icons/items/default.png';i.onerror=()=>{i.style.visibility='hidden';};return i;}

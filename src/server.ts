@@ -1,58 +1,58 @@
 import express from "express";
 import session from "express-session";
 import { createServer } from "http";
-import shopRoutes from "./shop.routes";
-import authRoutes from "./auth.routes";
-import playerRoutes from "./player.routes";
-import trainerRoutes from "./trainer.routes";
-import churchRoutes from "./church.routes";
-import sanctuaryFavorRoutes from "./sanctuaryFavor.routes";
-import equipmentRoutes from "./equipment.routes";
-import guildRoutes from "./guild.routes";
-import worldRoutes from "./world.routes";
-import townRoutes from "./town.routes";
+import shopRoutes from "./routes/shop.routes";
+import authRoutes from "./routes/auth.routes";
+import playerRoutes from "./routes/player.routes";
+import trainerRoutes from "./routes/trainer.routes";
+import churchRoutes from "./routes/church.routes";
+import sanctuaryFavorRoutes from "./routes/sanctuaryFavor.routes";
+import equipmentRoutes from "./routes/equipment.routes";
+import guildRoutes from "./routes/guild.routes";
+import worldRoutes from "./routes/world.routes";
+import townRoutes from "./routes/town.routes";
 
-import {mounted} from "./worldV3Caravans";
-import inventoryRoutes from "./inventory.routes";
-import chatRoutes from "./chat.routes";
-import characterRoutes from "./character.routes";
-import combatRoutes from "./combat.routes";
-import spellRoutes from "./spell.routes";
-import { startStatusHeartbeat } from "./services/statusHeartbeat";
-import { db } from "./db";
-import sellRoutes from "./sell.routes";
-import questRoutes from "./quest.routes";
-import questEventRoutes from "./questEvent.routes";
-import tavernRoutes from "./tavern.routes";
-import chestRoutes from "./chests.routes";
-import adminRoutes from "./admin.routes";
-import journalRoutes from "./journal.routes";
-import interactablesRoutes from "./interactables.routes";
-import codexRoutes from "./codex.routes";
-import gatheringRoutes from "./gathering.routes";
-import professionsRoutes from "./professions.routes";
-import workshopRoutes from "./workshop.routes";
-import refiningRoutes from "./refining.routes";
-import craftingRoutes from "./crafting.routes";
-import restRoutes from "./rest.routes";
-import spellLoadoutRoutes from "./spellLoadout.routes";
-import partyRoutes from "./party.routes";
-import huntRoutes from "./hunt.routes";
-import tradeRoutes from "./trade.routes";
-import { initializeSocketServer } from "./socketServer";
-import dungeonRoutes from "./dungeon.routes";
-import dungeonCombatRoutes from "./dungeonCombat.routes";
-import dungeonPageRoutes from "./dungeonPage.routes";
-import worldEventRoutes from "./worldEvent.routes";
+import {mounted} from "./systems/world/worldV3Caravans";
+import inventoryRoutes from "./routes/inventory.routes";
+import chatRoutes from "./routes/chat.routes";
+import characterRoutes from "./routes/character.routes";
+import combatRoutes from "./routes/combat.routes";
+import spellRoutes from "./routes/spell.routes";
+import { startStatusHeartbeat } from "./systems/players/statusHeartbeat";
+import { db } from "./db/index";
+import sellRoutes from "./routes/sell.routes";
+import questRoutes from "./routes/quest.routes";
+import questEventRoutes from "./routes/questEvent.routes";
+import tavernRoutes from "./routes/tavern.routes";
+import chestRoutes from "./routes/chests.routes";
+import adminRoutes from "./routes/admin.routes";
+import journalRoutes from "./routes/journal.routes";
+import interactablesRoutes from "./routes/interactables.routes";
+import codexRoutes from "./routes/codex.routes";
+import gatheringRoutes from "./routes/gathering.routes";
+import professionsRoutes from "./routes/professions.routes";
+import workshopRoutes from "./routes/workshop.routes";
+import refiningRoutes from "./routes/refining.routes";
+import craftingRoutes from "./routes/crafting.routes";
+import restRoutes from "./routes/rest.routes";
+import spellLoadoutRoutes from "./routes/spellLoadout.routes";
+import partyRoutes from "./routes/party.routes";
+import huntRoutes from "./routes/hunt.routes";
+import tradeRoutes from "./routes/trade.routes";
+import { initializeSocketServer } from "./network/socketServer";
+import dungeonRoutes from "./routes/dungeon.routes";
+import dungeonCombatRoutes from "./routes/dungeonCombat.routes";
+import dungeonPageRoutes from "./routes/dungeonPage.routes";
+import worldEventRoutes from "./routes/worldEvent.routes";
 import {
   deleteExpiredHavenReports
-} from "./services/havenReportService";
-import tutorialRoutes from "./tutorial.routes";
-import playerCardRoutes from "./playerCard.routes";
-import sanctuaryRespecRoutes from "./sanctuaryRespec.routes";
-import worldV3Routes from "./worldV3.routes";
+} from "./systems/world/havenReportService";
+import tutorialRoutes from "./routes/tutorial.routes";
+import playerCardRoutes from "./routes/playerCard.routes";
+import sanctuaryRespecRoutes from "./routes/sanctuaryRespec.routes";
+import worldV3Routes from "./routes/worldV3.routes";
 
-import editorDraftRoutes from "./editorDraft.routes";
+import editorDraftRoutes from "./routes/editorDraft.routes";
 
 const app = express();
 const server = createServer(app);
@@ -108,6 +108,8 @@ app.use(async (req, res, next) => {
     "/auth/register",
     "/church",
     "/death",
+    "/world/v3",
+    "/logout",
     "/me",
     "/statpanel.html",
   ];
@@ -131,7 +133,7 @@ try {
   );
 
   if (life && life.hpoints <= 0) {
-    return res.redirect("/death");
+    return res.redirect("/world/v3");
   }
 } catch (err) {
   console.error("Death check failed:", err);
@@ -220,23 +222,10 @@ app.get("/inventory", async (req,res)=>{
 // =======================
 // DEATH SCREEN
 // =======================
-app.get("/death", async (req, res) => {
-
-  const pid = (req.session as any).playerId;
-  if (!pid) return res.redirect("/login.html");
-
-  // Do NOT restore HP here
-  // Only clear battle
-  await db.query("DELETE FROM player_creatures WHERE player_id=?", [pid]);
-
-  // Move player to church but KEEP HP=0
-  await db.query(`
-    UPDATE players
-    SET location = 'Sanctuary of Light'
-    WHERE id=?
-  `, [pid]);
-
-  res.sendFile(process.cwd() + "/public/death.html");
+// Compatibility URL only; the seamless world owns death and respawning.
+app.get(["/death", "/death.html", "/revive.html"], (req, res) => {
+  if (!(req.session as any).playerId) return res.redirect("/login.html");
+  return res.redirect("/world/v3");
 });
 
 // =======================

@@ -1,0 +1,1 @@
+{"objects":[{"kind":"object","type":"nature-stump-large","x":34041,"y":61492,"radius":23,"brush":"rough","softness":0.95,"scale":2.21,"collisionMode":"auto","renderLayer":"scenery"},{"kind":"object","type":"foliage-fern","x":34482,"y":61442,"radius":23,"brush":"rough","softness":0.95,"scale":1.5,"collisionMode":"auto","renderLayer":"scenery"}],"terrain":true,"grass":[]}

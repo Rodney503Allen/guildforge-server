@@ -560,7 +560,7 @@ function handleCombatStatePayload(data) {
     setTimeout(
       () => {
         window.location.href =
-          "/death.html";
+          "/world/v3";
       },
       500
     );
